@@ -3658,6 +3658,18 @@
             padding: 13px;
         }
         .topup-modal-box .promo-input { width: 100%; box-sizing: border-box; }
+        .stars-promo-panel {
+            margin-top: 16px; padding: 14px; border: 1px solid rgba(245,190,65,.2);
+            border-radius: 15px; background: linear-gradient(145deg,rgba(245,190,65,.075),rgba(255,255,255,.018));
+        }
+        .stars-promo-heading { display:flex; align-items:center; gap:8px; margin-bottom:10px; font-size:12px; font-weight:900; color:var(--text-main); }
+        .stars-promo-heading i { color:var(--accent-gold); }
+        .stars-promo-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:stretch; }
+        .stars-promo-row .promo-input { min-width:0; width:100%; box-sizing:border-box; height:42px; padding:0 12px; }
+        .stars-promo-row .btn { min-width:100px; padding:0 13px; font-size:10px; }
+        .stars-promo-hint { margin-top:8px; color:var(--text-muted); font-size:10px; line-height:1.45; }
+        .stars-promo-hint.valid { color:var(--accent-green); }
+        .stars-promo-hint.invalid { color:var(--accent-red); }
         .balance-plus {
             width: 23px; height: 23px; min-width: 23px;
             border: 0; box-shadow: 0 2px 10px rgba(245,190,65,.24);
@@ -3693,6 +3705,10 @@
             .topup-methods { gap:8px; margin:13px 0; }
             .topup-method { min-height:94px; padding:12px 6px; font-size:11px; }
             .topup-modal-box .promo-box { padding:11px; }
+            .stars-promo-panel { padding:11px; margin-top:13px; }
+            .stars-promo-row { grid-template-columns:minmax(0,1fr) 92px; gap:6px; }
+            .stars-promo-row .btn { min-width:0; padding:0 7px; font-size:9px; }
+            .stars-promo-row .promo-input { font-size:11px; }
             .upg-online-panel { padding:11px; }
         }
 
@@ -3779,7 +3795,7 @@
             <div style="font-size:14px;margin-top:3px;">Код: <span class="promo-banner-code" id="promo-banner-code"></span> • бонус <b id="promo-banner-reward">10%</b></div>
             <div style="font-size:10px;color:var(--text-muted);margin-top:3px;" id="promo-banner-expiry"></div>
         </div>
-        <button class="btn gold small" id="promo-banner-use" onclick="window.openTopupModal(document.getElementById('promo-banner-code').textContent)">ПОПОЛНИТЬ С ПРОМОКОДОМ</button>
+        <button class="btn gold small" id="promo-banner-use" onclick="window.openDonateWithPromo(document.getElementById('promo-banner-code').textContent)">ПОПОЛНИТЬ С ПРОМОКОДОМ</button>
     </div>
     <div class="event-banner" id="event-banner" style="display:none;"></div>
     <div class="poll-banner" id="poll-banner" style="display:none;"></div>
@@ -4051,6 +4067,14 @@
         <div class="donate-title"><i class="fa-solid fa-star" style="color:var(--accent-gold);"></i> Пополнение звёздами</div>
         <div class="donate-subtitle">Курс: 1 ⭐ = 1.5 монеты</div>
         <div class="donate-grid" id="donate-grid"></div>
+        <div class="stars-promo-panel">
+            <div class="stars-promo-heading"><i class="fa-solid fa-ticket"></i><span>Промокод на пополнение</span></div>
+            <div class="stars-promo-row">
+                <input type="text" class="promo-input" id="stars-promo-code" placeholder="ВВЕДИТЕ ПРОМОКОД" autocomplete="off" maxlength="32" spellcheck="false">
+                <button class="btn gold" type="button" onclick="window.checkStarsPromo()">ПРОВЕРИТЬ</button>
+            </div>
+            <div class="stars-promo-hint" id="stars-promo-hint">Если есть код — введи его здесь. Бонус применится к выбранному пакету после успешной оплаты.</div>
+        </div>
     </div>
 
 </div>
@@ -4592,11 +4616,6 @@
             <button class="topup-method" onclick="window.openTopupMethod('stars')"><i class="fa-solid fa-star"></i>Звёзды Telegram</button>
             <button class="topup-method" onclick="window.openTopupMethod('brainrots')"><i class="fa-solid fa-brain"></i>Брейнроты</button>
         </div>
-        <div class="promo-box" style="margin-top:8px;">
-            <div class="section-title" style="font-size:14px;margin-bottom:9px;">Промокод на пополнение</div>
-            <input type="text" class="promo-input" id="topup-promo-code" placeholder="ВВЕДИТЕ КОД" autocomplete="off">
-            <button class="btn gold" onclick="window.claimPromo()">АКТИВИРОВАТЬ ПРОМОКОД</button>
-        </div>
     </div>
 </div>
 
@@ -4669,14 +4688,9 @@
     const fbApp = initializeApp(firebaseConfig);
     const fbDb = getDatabase(fbApp);
     
-    // Слушатель для лайв дропов
-    const feedRef = ref(fbDb, 'drop_feed');
-    onValue(feedRef, (snap) => {
-        const val = snap.val() || {};
-        const arr = Object.values(val).sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0)).slice(0, 200);
-        window.__firebaseDropFeed = arr;
-        if (window.updateDropFeed) window.updateDropFeed(arr);
-    }, (error) => console.warn('Firebase live drops read failed:', error));
+    // Лента дропов загружается через защищённый серверный Firebase API ниже.
+    // Прямое чтение drop_feed из браузера отключено: правила RTDB могут запрещать public read,
+    // а пустой клиентский snapshot раньше мог перезаписать корректную серверную ленту.
 
     // Слушатель для конфигурации (лого, ракета и т.д.)
     const configRef = ref(fbDb, 'meta/config');
@@ -6794,17 +6808,31 @@
     };
 
     window.updateDropFeed = function(arr) {
-        dropFeedData = (Array.isArray(arr) ? arr : []).filter(d => d && d.itemName && d.itemId)
-            .sort((a,b) => Number(b.ts||0)-Number(a.ts||0));
+        const seen = new Set();
+        dropFeedData = (Array.isArray(arr) ? arr : []).filter(d => {
+            if (!d || !d.itemName || !d.itemId) return false;
+            const key = `${d.user_id||''}:${d.itemId}:${d.ts}:${d.method}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        }).sort((a,b) => Number(b.ts||0)-Number(a.ts||0)).slice(0,200);
+        window.__dropFeedLoaded = true;
         window.renderLiveFeed();
     };
 
-    // Firebase server API is the reliable source when public RTDB reads are restricted.
+    // Единственный источник live drops — сервер, который читает Firebase Admin SDK.
+    // Не очищаем уже показанную ленту, если Firebase временно недоступен.
     window.loadRecentDrops = async function(){
         try {
             const result = await window.apiCall('/api/drops/recent');
-            if (result.firebase_ok && Array.isArray(result.drops)) window.updateDropFeed(result.drops);
-        } catch (err) { console.warn('Recent drops load failed:', err.message); }
+            if (result.firebase_ok === true && Array.isArray(result.drops)) {
+                window.updateDropFeed(result.drops);
+            } else {
+                console.warn('Live drops unavailable:', result.error || 'Firebase unavailable');
+            }
+        } catch (err) {
+            console.warn('Recent drops load failed:', err.message);
+        }
     };
 
     window.buildTopDrop = function(best){
@@ -6981,13 +7009,18 @@
 
     window.buyPackage = async function(id){
         window.haptic('medium');
+        const promoInput = document.getElementById('stars-promo-code');
+        const promoCode = String(promoInput?.value || '').trim().toUpperCase();
         try{
-            const data = await window.apiCall('/api/create-invoice-link','POST',{package_id:id});
+            const data = await window.apiCall('/api/create-invoice-link','POST',{package_id:id, promo_code:promoCode});
             if(tg && tg.openInvoice){
                 tg.openInvoice(data.invoice_link, status=>{
                     if(status==='paid'){
+                        if (promoInput) promoInput.value='';
+                        const hint = document.getElementById('stars-promo-hint');
+                        if (hint) { hint.classList.remove('valid','invalid'); hint.textContent='Оплата прошла. Промокод применён к этому пакету.'; }
                         window.haptic('success'); window.playSound('win');
-                        window.notify({type:'success',message:'Оплата прошла!'});
+                        window.notify({type:'success',message:data.promo_code ? `Оплата прошла! Бонус ${data.promo_reward}% применён.` : 'Оплата прошла!'});
                         setTimeout(window.loadData,2500);
                     }
                 });
@@ -6997,37 +7030,52 @@
 
     window.openTopupModal = function(prefillCode=''){
         const modal = document.getElementById('topup-modal');
-        const input = document.getElementById('topup-promo-code');
-        if (input && prefillCode) input.value = String(prefillCode).trim().toUpperCase();
+        if (prefillCode) window.__pendingStarsPromo = String(prefillCode).trim().toUpperCase();
         modal.classList.add('active');
-        if (prefillCode) setTimeout(() => input?.focus(), 50);
     };
     window.closeTopupModal = function(){ document.getElementById('topup-modal').classList.remove('active'); };
     window.openTopupMethod = function(method){
         window.closeTopupModal();
-        if (method === 'stars') window.switchTab('donate');
-        else if (method === 'brainrots') window.switchTab('deposit');
+        if (method === 'stars') {
+            if (window.__pendingStarsPromo) {
+                const input = document.getElementById('stars-promo-code');
+                if (input) input.value = window.__pendingStarsPromo;
+                window.__pendingStarsPromo = '';
+            }
+            window.switchTab('donate');
+        } else if (method === 'brainrots') {
+            window.__pendingStarsPromo = '';
+            window.switchTab('deposit');
+        }
     };
 
-    window.claimPromo = async function(){
-        const input = document.getElementById('topup-promo-code');
-        const code = input.value.trim().toUpperCase();
-        if(!code) return window.notify({type:'warning',message:'Введите промокод'});
-        try{
-            const res = await window.apiCall('/api/claim_promo','POST',{code});
-            if (res.type === 'topup') {
-                input.value='';
-                window.notify({type:'success',title:'БОНУС АКТИВИРОВАН',message:`+${res.reward}% к следующему пополнению звёздами.`});
-                window.haptic('success');
-                return;
-            }
-            state.balance = res.balance;
-            if(res.inventory) state.inventory = res.inventory;
-            window.updateUI(); input.value='';
-            window.haptic('success'); window.playSound('win');
-            window.notify({type:'success',title:'ПРОМО АКТИВИРОВАН',message:`Получено: ${res.reward || 'награда'}`});
-            window.loadItems(); window.loadData();
-        }catch(err){window.haptic('error');window.notify({type:'error',message:err.message});}
+    window.openDonateWithPromo = function(code=''){
+        const value = String(code || '').trim().toUpperCase();
+        const input = document.getElementById('stars-promo-code');
+        if (input) input.value = value;
+        window.__pendingStarsPromo = '';
+        window.switchTab('donate');
+        const hint = document.getElementById('stars-promo-hint');
+        if (hint) { hint.classList.remove('invalid'); hint.classList.toggle('valid', !!value); hint.textContent = value ? 'Промокод подставлен. Выбери пакет монет — бонус применится при оплате.' : 'Выбери пакет монет и при желании введи промокод.'; }
+        setTimeout(() => document.getElementById('stars-promo-code')?.scrollIntoView({behavior:'smooth',block:'center'}), 120);
+    };
+
+    window.checkStarsPromo = async function(){
+        const input = document.getElementById('stars-promo-code');
+        const hint = document.getElementById('stars-promo-hint');
+        const code = String(input?.value || '').trim().toUpperCase();
+        if (!code) { window.notify({type:'warning',message:'Введи промокод'}); return; }
+        if (input) input.value = code;
+        try {
+            const result = await window.apiCall('/api/topup-promo/validate','POST',{code});
+            if (hint) { hint.classList.remove('invalid'); hint.classList.add('valid'); hint.textContent = `Промокод действителен: +${result.reward}% к выбранному пакету. Он спишется только после успешной оплаты.`; }
+            window.notify({type:'success',message:`Промокод действителен: +${result.reward}%`});
+            window.haptic('success');
+        } catch (err) {
+            if (hint) { hint.classList.remove('valid'); hint.classList.add('invalid'); hint.textContent = err.message; }
+            window.notify({type:'error',message:err.message});
+            window.haptic('error');
+        }
     };
 
     window.loadReferralInfo = async function(){
@@ -7085,6 +7133,7 @@
         document.getElementById('ref-promo-cost').textContent = window.formatNum(per*uses);
     };
 
+    document.getElementById('stars-promo-code')?.addEventListener('input', () => { const hint=document.getElementById('stars-promo-hint'); if(hint){hint.classList.remove('valid','invalid');hint.textContent='Код проверится при нажатии «Проверить» и повторно перед оплатой.';} });
     document.getElementById('ref-promo-reward')?.addEventListener('input', window.updateRefPromoCost);
     document.getElementById('ref-promo-uses')?.addEventListener('input', window.updateRefPromoCost);
     document.getElementById('ref-promo-case-id')?.addEventListener('change', window.updateRefPromoCost);
@@ -7950,13 +7999,17 @@
     window.checkFirstPCVisit();
     window.updateFullscreenToggles();
 
+    // Live-drop feed is independent from the slower cases/items requests.
+    window.loadRecentDrops();
+    if (!window.__dropFeedPollingStarted) {
+        window.__dropFeedPollingStarted = true;
+        setInterval(window.loadRecentDrops, 5000);
+    }
     Promise.all([window.loadItems(), window.loadCases()]).then(() => {
         window.switchTab('cases');
         window.renderDonate();
         window.loadData().then(() => {
             window.startPresence();
-            window.loadRecentDrops();
-            setInterval(window.loadRecentDrops, 10000);
             window.checkRef();
             window.loadEvent();
             window.loadPoll();
