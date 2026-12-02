@@ -23,6 +23,7 @@ FIREBASE_DB_URL = os.getenv("FIREBASE_DB_URL", "https://casemine-online-default-
 ALLOWED_ORIGINS = [o.strip() for o in (os.getenv("ALLOWED_ORIGINS") or "*").split(",") if o.strip()]
 
 BOT_USERNAME = "Brain_Funbot"
+REQUIRED_CHANNEL = "@BrainrotFunOfficial"
 INIT_DATA_MAX_AGE = 24 * 3600
 
 HARDCODED_ADMIN_IDS = {6636765626, 8364667153}
@@ -69,7 +70,7 @@ DEFAULT_ITEMS = [
 ]
 
 DEFAULT_SECTIONS = [
-    {"id": "free_cases",   "name": "Free Cases", "order": 0, "icon": "🆓"},
+    {"id": "free_cases",   "name": "Бесплатные", "order": 0, "icon": "🆓"},
     {"id": "shop",         "name": "Магазин",    "order": 1, "icon": "🛒"},
     {"id": "allin_section","name": "ALL IN",     "order": 2, "icon": "🎰"},
 ]
@@ -81,6 +82,9 @@ DEFAULT_CASES = {
     "user":    {"id":"user","name":"Кейс за Юз","section":"free_cases","price":0,"img":"assets/cases/user.png","emoji":"👤","order":1,
                 "coinChance":30,"coins":[{"amount":3,"weight":100}],
                 "items":[{"id":"trios","weight":30},{"id":"rot67","weight":30},{"id":"hammy","weight":20},{"id":"candyslap","weight":20}]},
+    "refcase": {"id":"refcase","name":"Реферальный","section":"free_cases","price":0,"img":"assets/cases/user.png","emoji":"🔗","order":2,
+                "coinChance":20,"coins":[{"amount":5,"weight":100}],
+                "items":[{"id":"trios","weight":35},{"id":"hammy","weight":25},{"id":"candyslap","weight":20},{"id":"esok","weight":12},{"id":"garama","weight":5},{"id":"burguro","weight":2.5},{"id":"capitano","weight":0.5}]},
     "starter": {"id":"starter","name":"Стартер","section":"shop","price":10,"img":"assets/cases/base.png","emoji":"📦","order":0,
                 "coinChance":0,"coins":[],
                 "items":[{"id":"trios","weight":20},{"id":"rot67","weight":15},{"id":"hammy","weight":15},{"id":"candyslap","weight":10},
@@ -128,10 +132,10 @@ MAX_GIVE_COINS = 10_000_000
 MAX_EVENT_MINUTES = 60 * 24 * 7
 MAX_PROMO_REWARD = 1_000_000
 MAX_PROMO_USES = 1_000_000
+AUTO_PROMO_SLOT = 2 * 3600  # 2 hours
 
 DEFAULT_WITHDRAWABLE = {"garama", "burguro", "pegas", "cerberus", "dragon", "skibidi", "meowl", "strawberry"}
-MIN_WITHDRAW_VALUE = 128
-GARAMA_PRICE = 64
+GARAMA_PRICE_FALLBACK = 64
 
 REFERRAL_LEVELS = [
     {"level": 1, "invited": 0,    "pct": 5},
@@ -145,6 +149,7 @@ REFERRAL_LEVELS = [
     {"level": 9, "invited": 25000,"pct": 45},
     {"level": 10,"invited": 50000,"pct": 50},
 ]
+
 
 def init_firebase():
     raw = os.getenv("FIREBASE_CRED_JSON")
@@ -166,8 +171,11 @@ def init_firebase():
         log.exception("Firebase init error: %s", e)
         return False
 
+
 FIREBASE_OK = init_firebase()
 
+
+# -------- items/cases/sections helpers --------
 def get_items_dict() -> dict:
     if not FIREBASE_OK:
         return {i["id"]: i for i in DEFAULT_ITEMS}
@@ -199,6 +207,7 @@ def get_items_dict() -> dict:
         log.error(f"Error loading items from DB: {e}")
         return {i["id"]: i for i in DEFAULT_ITEMS}
 
+
 def get_cases_dict() -> dict:
     if not FIREBASE_OK:
         return {cid: dict(c) for cid, c in DEFAULT_CASES.items()}
@@ -221,6 +230,7 @@ def get_cases_dict() -> dict:
     except Exception as e:
         log.error(f"Error loading cases: {e}")
         return {cid: dict(c) for cid, c in DEFAULT_CASES.items()}
+
 
 def get_sections_list() -> list:
     if not FIREBASE_OK:
@@ -245,23 +255,33 @@ def get_sections_list() -> list:
         log.error(f"Error loading sections: {e}")
         return [dict(s) for s in DEFAULT_SECTIONS]
 
+
 def get_withdrawable_ids() -> set:
     if not FIREBASE_OK: return DEFAULT_WITHDRAWABLE
     try:
         data = fbdb.reference("meta/withdrawable_items").get()
         if isinstance(data, list): return set(data)
-        if isinstance(data, dict): return set(k for k,v in data.items() if v)
+        if isinstance(data, dict): return set(k for k, v in data.items() if v)
         return DEFAULT_WITHDRAWABLE
     except Exception: return DEFAULT_WITHDRAWABLE
 
+
 def get_depositable_ids() -> set:
-    if not FIREBASE_OK: return set(i["id"] for i in DEFAULT_ITEMS if i["price"] >= GARAMA_PRICE)
+    if not FIREBASE_OK: return set(i["id"] for i in DEFAULT_ITEMS if i["price"] >= GARAMA_PRICE_FALLBACK)
     try:
         data = fbdb.reference("meta/depositable_items").get()
         if isinstance(data, list): return set(data)
-        if isinstance(data, dict): return set(k for k,v in data.items() if v)
-        return set(i["id"] for i in DEFAULT_ITEMS if i["price"] >= GARAMA_PRICE)
-    except Exception: return set(i["id"] for i in DEFAULT_ITEMS if i["price"] >= GARAMA_PRICE)
+        if isinstance(data, dict): return set(k for k, v in data.items() if v)
+        return set(i["id"] for i in DEFAULT_ITEMS if i["price"] >= GARAMA_PRICE_FALLBACK)
+    except Exception: return set(i["id"] for i in DEFAULT_ITEMS if i["price"] >= GARAMA_PRICE_FALLBACK)
+
+
+def get_garama_price() -> int:
+    try:
+        return int(get_items_dict().get("garama", {}).get("price", GARAMA_PRICE_FALLBACK))
+    except Exception:
+        return GARAMA_PRICE_FALLBACK
+
 
 def get_medals_dict() -> dict:
     if not FIREBASE_OK: return {}
@@ -269,6 +289,7 @@ def get_medals_dict() -> dict:
         medals = fbdb.reference("meta/medals").get() or {}
         return {mid: m for mid, m in medals.items() if isinstance(m, dict)}
     except Exception: return {}
+
 
 def get_user_medals(uid: str) -> list:
     if not FIREBASE_OK: return []
@@ -282,12 +303,14 @@ def get_user_medals(uid: str) -> list:
         return result
     except Exception: return []
 
+
 def get_dynamic_admin_ids() -> set:
     if not FIREBASE_OK: return set()
     try:
         data = fbdb.reference("meta/admins").get() or {}
         return {int(k) for k in data.keys()}
     except Exception: return set()
+
 
 def is_admin(user) -> bool:
     try:
@@ -296,14 +319,17 @@ def is_admin(user) -> bool:
     except Exception:
         return False
 
+
+# -------- user data --------
 def user_ref(uid: str):
     return fbdb.reference(f"users/{uid}")
+
 
 def _default_user() -> dict:
     return {
         "balance": 0, "inventory": {}, "lastFree": 0, "lastUser": 0,
         "used_promos": {}, "paid_ids": {}, "refUsed": False,
-        "invited_by": "", "ref_earnings": 0,
+        "invited_by": "", "ref_earnings": 0, "refCaseOpened": False,
         "medals": {}, "medals_hidden": False,
         "stats": {
             "casesOpened": 0, "itemsSold": 0, "upgradeSuccess": 0, "upgradeFail": 0,
@@ -316,6 +342,7 @@ def _default_user() -> dict:
         "rocket_session": {}
     }
 
+
 def _normalize(data: dict) -> dict:
     defaults = _default_user()
     for k, v in defaults.items():
@@ -323,6 +350,7 @@ def _normalize(data: dict) -> dict:
     for k, v in defaults["stats"].items():
         data["stats"].setdefault(k, v)
     return data
+
 
 def get_user_data(uid: str, strict: bool = False) -> dict | None:
     if not FIREBASE_OK:
@@ -332,20 +360,28 @@ def get_user_data(uid: str, strict: bool = False) -> dict | None:
         return None
     return _normalize(data or {})
 
-def atomic_update(uid: str, updater):
+
+def atomic_update(uid: str, updater) -> bool:
+    """Возвращает True только если транзакция реально применилась."""
     if not FIREBASE_OK:
         return False
+    state = {"success": False}
     def tx(current):
         d = _normalize(current or {})
         result = updater(d)
-        return result if result is not None else None
+        if result is None:
+            return None
+        state["success"] = True
+        return result
     try:
         user_ref(uid).transaction(tx)
-        return True
+        return state["success"]
     except Exception:
         log.exception("transaction error uid=%s", uid)
         return False
 
+
+# -------- telegram verification --------
 def verify_init_data(init_data: str) -> dict | None:
     if not init_data or not BOT_TOKEN:
         return None
@@ -366,17 +402,21 @@ def verify_init_data(init_data: str) -> dict | None:
     except Exception:
         return None
 
+
 async def current_user(x_telegram_init_data: str = Header(None)):
     user = verify_init_data(x_telegram_init_data or "")
     if not user:
         raise HTTPException(401, "invalid initData")
     return user
 
+
 async def require_admin(user=Depends(current_user)):
     if not is_admin(user):
         raise HTTPException(403, "admin only")
     return user
 
+
+# -------- roll helpers --------
 def weighted_pick(entries):
     if not entries: return None
     total = sum(e.get("weight", 1) for e in entries)
@@ -386,19 +426,22 @@ def weighted_pick(entries):
         if r <= 0: return e
     return entries[-1]
 
+
 def roll_drop(case_cfg: dict, items_dict: dict) -> dict:
     if case_cfg.get("coins") and random.random() * 100 < float(case_cfg.get("coinChance", 0)):
         picked = weighted_pick(case_cfg["coins"])
         return {"type": "coin", "amount": int(picked["amount"])}
     picked = weighted_pick(case_cfg.get("items", []))
-    if not picked: 
+    if not picked:
         picked = {"id": "trios"}
     item_data = items_dict.get(picked["id"]) or items_dict.get("trios")
     return {"type": "item", "item": dict(item_data)}
 
+
 def drop_value(drop: dict) -> int:
     if drop["type"] == "coin": return int(drop["amount"])
     return int(drop["item"]["price"])
+
 
 def roll_with_event_luck(case_cfg: dict, luck_mult: float, items_dict: dict) -> dict:
     best = roll_drop(case_cfg, items_dict)
@@ -413,9 +456,11 @@ def roll_with_event_luck(case_cfg: dict, luck_mult: float, items_dict: dict) -> 
         if drop_value(cand) > drop_value(best): best = cand
     return best
 
+
 def make_inv_item(item: dict) -> dict:
     uid = "u_%d_%s" % (int(time.time() * 1000), "".join(random.choices("abcdef0123456789", k=6)))
     return {**item, "uid": uid}
+
 
 def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, price: int, method: str, user_id: str):
     if not FIREBASE_OK or not item_img: return
@@ -428,6 +473,7 @@ def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, pri
         })
     except Exception: pass
 
+
 def get_active_event() -> dict | None:
     if not FIREBASE_OK: return None
     try:
@@ -436,6 +482,7 @@ def get_active_event() -> dict | None:
         if int(ev.get("endsAt", 0) or 0) < int(time.time() * 1000): return None
         return ev
     except Exception: return None
+
 
 def get_active_poll() -> dict | None:
     if not FIREBASE_OK: return None
@@ -446,12 +493,14 @@ def get_active_poll() -> dict | None:
         return p
     except Exception: return None
 
+
 def get_referral_level(invited_count: int) -> dict:
     current = REFERRAL_LEVELS[0]
     for lvl in REFERRAL_LEVELS:
         if invited_count >= lvl["invited"]: current = lvl
         else: break
     return current
+
 
 def apply_referral_earnings(loser_uid: str, coins_lost: int):
     if coins_lost <= 0 or not FIREBASE_OK: return
@@ -475,22 +524,82 @@ def apply_referral_earnings(loser_uid: str, coins_lost: int):
     except Exception:
         log.exception("referral earnings error")
 
+
+# -------- auto promo --------
+def _auto_promo_slot() -> int:
+    return int(time.time() // AUTO_PROMO_SLOT)
+
+
+def _generate_auto_promo() -> dict | None:
+    if not FIREBASE_OK: return None
+    slot = _auto_promo_slot()
+    code = f"AUTO{slot}"
+    try:
+        existing = fbdb.reference(f"promos/{code}").get()
+        if not existing:
+            reward = random.choice([10, 15, 20, 25, 30, 50])
+            fbdb.reference(f"promos/{code}").set({
+                "reward": reward, "max_uses": 999999999, "used": 0,
+                "type": "coins", "case_id": "",
+                "createdAt": int(time.time() * 1000),
+                "createdBy": "auto", "auto": True,
+            })
+            existing = fbdb.reference(f"promos/{code}").get() or {}
+        meta = {
+            "code": code,
+            "reward": int(existing.get("reward", 10)),
+            "max_uses": int(existing.get("max_uses", 999999999)),
+            "used": int(existing.get("used", 0)),
+            "expiresAt": (slot + 1) * AUTO_PROMO_SLOT * 1000,
+            "auto": True,
+        }
+        fbdb.reference("meta/auto_promo").set(meta)
+        return meta
+    except Exception:
+        log.exception("auto promo gen error")
+        return None
+
+
+def get_current_auto_promo() -> dict | None:
+    if not FIREBASE_OK: return None
+    now = int(time.time() * 1000)
+    try:
+        manual = fbdb.reference("meta/auto_promo_manual").get()
+        if manual and int(manual.get("expiresAt", 0)) > now:
+            return manual
+        meta = fbdb.reference("meta/auto_promo").get()
+        if meta and int(meta.get("expiresAt", 0)) > now:
+            return meta
+        return _generate_auto_promo()
+    except Exception:
+        return None
+
+
 def chat_id_for(uid_a: str, uid_b: str) -> str:
     return "_".join(sorted([str(uid_a), str(uid_b)]))
 
+
+# -------- bot --------
 bot = Bot(token=BOT_TOKEN) if BOT_TOKEN else None
 dp = Dispatcher()
+
 
 @dp.message()
 async def on_message(message: types.Message):
     if message.text and message.text.startswith("/start"):
         base = WEBHOOK_URL or RENDER_URL or "https://example.com"
         await message.answer(
-            "🎮 <b>Brainrots Funny</b>\n\nКрути кейсы, апгрейди брейнротов!",
+            "🧠 <b>Brainrots Funny</b>\n\n"
+            "🎁 Крути кейсы и собирай брейнротов\n"
+            "⬆️ Апгрейди до легендарок\n"
+            "💰 Выводи реальные призы\n"
+            "⭐ Пополняй звёздами или брейнротами\n\n"
+            "Открывай приложение 👇",
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
                 types.InlineKeyboardButton(text="🎮 Открыть", web_app=types.WebAppInfo(url=base))
             ]]),
         )
+
 
 @dp.pre_checkout_query()
 async def pre_checkout(q: types.PreCheckoutQuery):
@@ -501,6 +610,7 @@ async def pre_checkout(q: types.PreCheckoutQuery):
         await q.answer(ok=True)
     except Exception:
         await q.answer(ok=False, error_message="Bad payload")
+
 
 @dp.message(lambda m: m.successful_payment)
 async def on_paid(message: types.Message):
@@ -524,6 +634,7 @@ async def on_paid(message: types.Message):
     if atomic_update(uid, upd):
         await message.answer(f"⭐ <b>Оплата прошла!</b>\n+{pack['coins']} монет начислено.")
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if bot and (WEBHOOK_URL or RENDER_URL):
@@ -532,11 +643,15 @@ async def lifespan(app: FastAPI):
                                   allowed_updates=dp.resolve_used_update_types(),
                                   drop_pending_updates=True)
         except Exception: pass
+    # generate initial auto promo (best-effort)
+    try: get_current_auto_promo()
+    except Exception: pass
     yield
     if bot:
         try:
             await bot.delete_webhook(); await bot.session.close()
         except Exception: pass
+
 
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["*"], allow_headers=["*"])
@@ -545,25 +660,43 @@ BASE = Path(__file__).parent
 if (BASE / "assets").exists():
     app.mount("/assets", StaticFiles(directory=BASE / "assets"), name="assets")
 
+
+# -------- channel sub check --------
+async def check_channel_sub(user_id: int | str) -> bool:
+    if not bot:
+        return False
+    try:
+        m = await bot.get_chat_member(chat_id=REQUIRED_CHANNEL, user_id=int(user_id))
+        return m.status in ("member", "administrator", "creator")
+    except Exception as e:
+        log.warning("sub check fail: %s", e)
+        return False
+
+
+# ================= ROUTES =================
 @app.get("/", response_class=HTMLResponse)
 async def root():
     idx = BASE / "index.html"
     if not idx.exists(): return HTMLResponse("<h1>no index</h1>", status_code=404)
     return HTMLResponse(idx.read_text(encoding="utf-8"))
 
+
 @app.get("/health")
 async def health():
     return {"ok": True, "firebase_ok": FIREBASE_OK}
 
+
 @app.get("/api/items")
 async def api_items():
     return {"items": list(get_items_dict().values())}
+
 
 @app.get("/api/cases")
 async def api_cases():
     cases = get_cases_dict()
     sections = get_sections_list()
     return {"cases": list(cases.values()), "sections": sections}
+
 
 @app.get("/api/me")
 async def api_me(user=Depends(current_user)):
@@ -580,6 +713,13 @@ async def api_me(user=Depends(current_user)):
     lvl = get_referral_level(int(data.get("referrals", 0)))
     data["referral_level"] = lvl
     data["referral_pct"] = lvl["pct"]
+    gp = get_garama_price()
+    data["garama_price"] = gp
+    data["min_withdraw_value"] = gp * 2
+    data["withdrawable_items"] = list(get_withdrawable_ids())
+    data["channel_subscribed"] = await check_channel_sub(uid)
+    auto = get_current_auto_promo()
+    data["auto_promo"] = auto
 
     def save_un(d):
         d["username"] = user.get("username", "")
@@ -589,9 +729,36 @@ async def api_me(user=Depends(current_user)):
     atomic_update(uid, save_un)
     return data
 
+
+@app.get("/api/drop_feed")
+async def api_drop_feed():
+    if not FIREBASE_OK: return {"drops": []}
+    try:
+        drops = fbdb.reference("drop_feed").get() or {}
+        items = [d for d in drops.values() if isinstance(d, dict)]
+        items.sort(key=lambda d: int(d.get("ts", 0)), reverse=True)
+        return {"drops": items[:30]}
+    except Exception:
+        return {"drops": []}
+
+
+@app.get("/api/promo/current")
+async def api_promo_current():
+    meta = get_current_auto_promo()
+    if not meta: return {"promo": None}
+    return {"promo": meta}
+
+
+@app.get("/api/check_subscription")
+async def api_check_subscription(user=Depends(current_user)):
+    ok = await check_channel_sub(user["id"])
+    return {"subscribed": ok, "channel": REQUIRED_CHANNEL}
+
+
 @app.get("/api/event")
 async def api_event():
     return {"event": get_active_event()}
+
 
 @app.get("/api/poll")
 async def api_poll(user=Depends(current_user)):
@@ -603,6 +770,7 @@ async def api_poll(user=Depends(current_user)):
     return {"poll": {"id": p.get("id"), "question": p.get("question"), "options": options,
                      "endsAt": p.get("endsAt"), "myVote": my_vote if my_vote is not None else None,
                      "totalVotes": sum(int(o.get("votes", 0)) for o in options)}}
+
 
 @app.post("/api/poll/vote")
 async def api_poll_vote(request: Request, user=Depends(current_user)):
@@ -631,6 +799,7 @@ async def api_poll_vote(request: Request, user=Depends(current_user)):
     if not result["ok"]: raise HTTPException(400, result["reason"] or "failed")
     return {"ok": True}
 
+
 @app.post("/api/open_case")
 async def api_open_case(request: Request, user=Depends(current_user)):
     body = await request.json()
@@ -639,7 +808,7 @@ async def api_open_case(request: Request, user=Depends(current_user)):
     cases = get_cases_dict()
     if case_type not in cases: raise HTTPException(400, "Неизвестный кейс")
     if multiplier < 1 or multiplier > MAX_MULTIPLIER: raise HTTPException(400, "Неверный множитель")
-    if case_type in ("free", "user"): multiplier = 1
+    if case_type in ("free", "user", "refcase"): multiplier = 1
 
     case_cfg = cases[case_type]
     uid = str(user["id"])
@@ -650,6 +819,8 @@ async def api_open_case(request: Request, user=Depends(current_user)):
     if case_type == "free":
         if now - int(data.get("lastFree", 0)) < FREE_COOLDOWN_MS:
             raise HTTPException(400, "Бесплатный кейс ещё не готов")
+        if not await check_channel_sub(uid):
+            raise HTTPException(400, f"Подпишись на канал {REQUIRED_CHANNEL} чтобы открыть")
         price = 0
     elif case_type == "user":
         uname = (user.get("first_name", "") + user.get("last_name", "") + user.get("username", "")).lower()
@@ -657,6 +828,12 @@ async def api_open_case(request: Request, user=Depends(current_user)):
             raise HTTPException(400, "Вы не указали бота в нике!")
         if now - int(data.get("lastUser", 0)) < USER_COOLDOWN_MS:
             raise HTTPException(400, "Кейс за Юз ещё не готов")
+        price = 0
+    elif case_type == "refcase":
+        if not data.get("invited_by"):
+            raise HTTPException(400, "Кейс доступен только приглашённым по рефке")
+        if data.get("refCaseOpened"):
+            raise HTTPException(400, "Реферальный кейс уже открыт")
         price = 0
     else:
         price = int(case_cfg.get("price", 0)) * multiplier
@@ -670,10 +847,10 @@ async def api_open_case(request: Request, user=Depends(current_user)):
     results = [roll_with_event_luck(case_cfg, luck_mult, items_dict) for _ in range(multiplier)]
 
     def upd(d):
-        if price > 0:
-            if int(d.get("balance", 0)) < price: return None
+        if price > 0 and int(d.get("balance", 0)) < price: return None
         if case_type == "free": d["lastFree"] = now
         elif case_type == "user": d["lastUser"] = now
+        elif case_type == "refcase": d["refCaseOpened"] = True
         else: d["balance"] = int(d.get("balance", 0)) - price
 
         inv = d.setdefault("inventory", {})
@@ -694,6 +871,18 @@ async def api_open_case(request: Request, user=Depends(current_user)):
         return d
 
     if not atomic_update(uid, upd): raise HTTPException(400, "Не удалось открыть кейс.")
+
+    # refcase: bonus to referrer
+    if case_type == "refcase":
+        refr = data.get("invited_by")
+        if refr:
+            def upd2(d):
+                d["balance"] = int(d.get("balance", 0)) + 10
+                d["stats"]["totalEarned"] = int(d["stats"].get("totalEarned", 0)) + 10
+                d["stats"]["coinsReferralEarned"] = int(d["stats"].get("coinsReferralEarned", 0)) + 10
+                return d
+            atomic_update(refr, upd2)
+
     for r in results:
         if r["type"] != "coin":
             push_drop(nick, r["item"]["id"], r["item"]["name"], r["item"]["img"], r["item"]["price"], "case", uid)
@@ -701,7 +890,9 @@ async def api_open_case(request: Request, user=Depends(current_user)):
     new_data = get_user_data(uid)
     return {"ok": True, "results": results, "balance": new_data["balance"],
             "inventory": new_data["inventory"], "lastFree": new_data.get("lastFree", 0),
-            "lastUser": new_data.get("lastUser", 0), "eventBoost": luck_mult}
+            "lastUser": new_data.get("lastUser", 0), "refCaseOpened": new_data.get("refCaseOpened", False),
+            "eventBoost": luck_mult}
+
 
 @app.post("/api/sell_item")
 async def api_sell_item(request: Request, user=Depends(current_user)):
@@ -722,6 +913,7 @@ async def api_sell_item(request: Request, user=Depends(current_user)):
     data = get_user_data(uid)
     return {"ok": True, "balance": data["balance"], "inventory": data["inventory"]}
 
+
 @app.post("/api/sell_all")
 async def api_sell_all(request: Request, user=Depends(current_user)):
     uid = str(user["id"])
@@ -739,6 +931,7 @@ async def api_sell_all(request: Request, user=Depends(current_user)):
     data = get_user_data(uid)
     return {"ok": True, "balance": data["balance"], "inventory": data["inventory"]}
 
+
 @app.post("/api/shop/buy")
 async def api_shop_buy(request: Request, user=Depends(current_user)):
     body = await request.json()
@@ -746,10 +939,8 @@ async def api_shop_buy(request: Request, user=Depends(current_user)):
     items_dict = get_items_dict()
     item = items_dict.get(item_id)
     if not item: raise HTTPException(404, "Предмет не найден")
-    
     cost = int(item["price"] * 1.5)
     uid = str(user["id"])
-    
     def upd(d):
         if int(d.get("balance", 0)) < cost: return None
         d["balance"] = int(d.get("balance", 0)) - cost
@@ -757,10 +948,10 @@ async def api_shop_buy(request: Request, user=Depends(current_user)):
         new_item["bought"] = True
         d.setdefault("inventory", {})[new_item["uid"]] = new_item
         return d
-        
     if not atomic_update(uid, upd): raise HTTPException(400, "Недостаточно монет")
     data = get_user_data(uid)
     return {"ok": True, "balance": data["balance"], "inventory": data["inventory"]}
+
 
 @app.post("/api/upgrade")
 async def api_upgrade(request: Request, user=Depends(current_user)):
@@ -784,6 +975,7 @@ async def api_upgrade(request: Request, user=Depends(current_user)):
     if int(target["price"]) <= total: raise HTTPException(400, "Цель должна стоить больше суммы")
     chance = min(MAX_UPGRADE_CHANCE, (total / int(target["price"])) * 100)
     success = random.random() * 100 <= chance
+
     def upd(d):
         inv2 = d.get("inventory", {})
         for iuid in input_uids:
@@ -809,30 +1001,47 @@ async def api_upgrade(request: Request, user=Depends(current_user)):
     return {"ok": True, "success": success, "chance": chance, "target": target,
             "balance": new_data["balance"], "inventory": new_data["inventory"]}
 
+
+# -------- rocket (fixed) --------
+def _rocket_multiplier(elapsed_sec: float) -> float:
+    # 10% роста в секунду (линейно). 1x -> 11x за 100 сек.
+    return 1.0 + max(0.0, elapsed_sec) * 0.1
+
+
+def _gen_crash_at() -> float:
+    """3% instant-crash (1.0x). Остальные — heavy-tail по 0.97/(1-r): median≈2x, EV −3%."""
+    r = random.random()
+    if r < 0.03:
+        return 1.0
+    return 0.97 / (1.0 - r)
+
+
 @app.post("/api/rocket/start")
 async def api_rocket_start(request: Request, user=Depends(current_user)):
     body = await request.json()
     bet_coins = int(body.get("bet_coins", 0))
-    bet_items = body.get("bet_items", [])
-    
+    bet_items = body.get("bet_items", []) or []
+
     if bet_coins < 10 and not bet_items:
         raise HTTPException(400, "Минимальная ставка 10 монет или предметы")
-        
+
     uid = str(user["id"])
     data = get_user_data(uid)
+    if data.get("rocket_session"):
+        raise HTTPException(400, "Уже есть активная игра")
     inv = data.get("inventory", {})
     items_dict = get_items_dict()
-    
+
     total_val = bet_coins
     for iuid in bet_items:
         if iuid not in inv: raise HTTPException(400, "Предмет не найден")
         total_val += int(items_dict.get(inv[iuid]["id"], {}).get("price", 0))
-        
+
     if int(data.get("balance", 0)) < bet_coins:
         raise HTTPException(400, "Недостаточно монет")
-        
-    crash_at = 1.0 + random.uniform(0.1, 5.0)
-    
+
+    crash_at = _gen_crash_at()
+
     def upd(d):
         if int(d.get("balance", 0)) < bet_coins: return None
         d["balance"] = int(d.get("balance", 0)) - bet_coins
@@ -840,60 +1049,78 @@ async def api_rocket_start(request: Request, user=Depends(current_user)):
         for iuid in bet_items:
             if iuid not in inv2: return None
         for iuid in bet_items: del inv2[iuid]
-        
         d["rocket_session"] = {
             "start_time": int(time.time() * 1000),
             "bet_coins": bet_coins,
             "bet_items": bet_items,
             "crash_at": crash_at,
-            "total_val": total_val
+            "total_val": total_val,
         }
         return d
-        
+
     if not atomic_update(uid, upd): raise HTTPException(400, "Ошибка старта")
     new_data = get_user_data(uid)
-    return {"ok": True, "balance": new_data["balance"], "inventory": new_data["inventory"], "start_time": new_data["rocket_session"]["start_time"]}
+    return {"ok": True, "balance": new_data["balance"], "inventory": new_data["inventory"],
+            "start_time": new_data["rocket_session"]["start_time"]}
+
+
+@app.get("/api/rocket/status")
+async def api_rocket_status(user=Depends(current_user)):
+    uid = str(user["id"])
+    data = get_user_data(uid)
+    sess = data.get("rocket_session") or {}
+    if not sess:
+        return {"active": False, "balance": data["balance"]}
+    now = int(time.time() * 1000)
+    elapsed = (now - sess["start_time"]) / 1000.0
+    mult = _rocket_multiplier(elapsed)
+    if mult >= float(sess["crash_at"]):
+        def upd(d):
+            d["rocket_session"] = {}
+            return d
+        atomic_update(uid, upd)
+        return {"active": False, "crashed": True, "crash_at": sess["crash_at"], "balance": data["balance"]}
+    return {"active": True, "multiplier": mult, "start_time": sess["start_time"],
+            "bet_coins": sess["bet_coins"], "balance": data["balance"]}
+
 
 @app.post("/api/rocket/cashout")
 async def api_rocket_cashout(request: Request, user=Depends(current_user)):
-    body = await request.json()
-    client_mult = float(body.get("multiplier", 1.0))
-    
     uid = str(user["id"])
     data = get_user_data(uid)
-    sess = data.get("rocket_session")
+    sess = data.get("rocket_session") or {}
     if not sess: raise HTTPException(400, "Нет активной игры")
-    
+
     now = int(time.time() * 1000)
     elapsed = (now - sess["start_time"]) / 1000.0
-    server_mult = 1.0 + elapsed * 0.1
-    
-    crash_at = sess["crash_at"]
-    
-    if client_mult > server_mult + 0.3:
-        raise HTTPException(400, "Неверный множитель")
-        
+    server_mult = _rocket_multiplier(elapsed)
+    crash_at = float(sess["crash_at"])
+
     if server_mult >= crash_at:
         def upd(d):
             d["rocket_session"] = {}
             return d
         atomic_update(uid, upd)
-        raise HTTPException(400, "Ракета упала! Вы проиграли.")
-        
-    total_val = sess["total_val"]
+        raise HTTPException(400, f"Ракета упала на {crash_at:.2f}x! Вы проиграли.")
+
+    total_val = int(sess["total_val"])
     win_amount = int(total_val * server_mult)
-    
+    profit = win_amount - total_val
+
     def upd(d):
         d["rocket_session"] = {}
-        inv = d.setdefault("inventory", {})
         d["balance"] = int(d.get("balance", 0)) + win_amount
-        d["stats"]["totalEarned"] = int(d["stats"].get("totalEarned", 0)) + win_amount
+        if profit > 0:
+            d["stats"]["totalEarned"] = int(d["stats"].get("totalEarned", 0)) + profit
         return d
-        
+
     if not atomic_update(uid, upd): raise HTTPException(400, "Ошибка")
     new_data = get_user_data(uid)
-    return {"ok": True, "multiplier": server_mult, "balance": new_data["balance"], "inventory": new_data["inventory"]}
+    return {"ok": True, "multiplier": server_mult, "win_amount": win_amount,
+            "balance": new_data["balance"], "inventory": new_data["inventory"]}
 
+
+# -------- promos --------
 @app.post("/api/claim_promo")
 async def api_claim_promo(request: Request, user=Depends(current_user)):
     body = await request.json()
@@ -906,6 +1133,12 @@ async def api_claim_promo(request: Request, user=Depends(current_user)):
     promo_ref = fbdb.reference(f"promos/{code}")
     promo_data = promo_ref.get()
     if not promo_data: raise HTTPException(404, "Промокод не найден")
+
+    # expiry check (auto-promos)
+    expires = int(promo_data.get("expiresAt", 0) or 0)
+    if expires and expires < int(time.time() * 1000):
+        raise HTTPException(400, "Промокод истёк")
+
     max_uses = int(promo_data.get("max_uses", 0))
     used = int(promo_data.get("used", 0))
     if used >= max_uses: raise HTTPException(400, "Промокод больше не активен")
@@ -913,14 +1146,12 @@ async def api_claim_promo(request: Request, user=Depends(current_user)):
     reward = int(promo_data.get("reward", 0))
     case_id = promo_data.get("case_id", "")
 
+    results = None
     if promo_type == "case" and case_id:
         cases = get_cases_dict()
         if case_id not in cases: raise HTTPException(400, "Кейс не найден")
-        case_cfg = cases[case_id]
         items_dict = get_items_dict()
-        results = [roll_drop(case_cfg, items_dict)]
-    else:
-        results = None
+        results = [roll_drop(cases[case_id], items_dict)]
 
     def tx_promo(current):
         if current is None: return None
@@ -950,6 +1181,7 @@ async def api_claim_promo(request: Request, user=Depends(current_user)):
     return {"ok": True, "reward": reward, "results": results, "balance": new_data["balance"],
             "inventory": new_data["inventory"]}
 
+
 @app.post("/api/claim_referral")
 async def api_claim_referral(request: Request, user=Depends(current_user)):
     body = await request.json()
@@ -976,6 +1208,7 @@ async def api_claim_referral(request: Request, user=Depends(current_user)):
     atomic_update(ref_id, upd2)
     return {"ok": True, "bonus": 2}
 
+
 @app.get("/api/user_profile/{target_uid}")
 async def api_user_profile(target_uid: str, user=Depends(current_user)):
     if not target_uid or target_uid in ("undefined", "null"):
@@ -989,6 +1222,7 @@ async def api_user_profile(target_uid: str, user=Depends(current_user)):
             "medals": medals, "medals_hidden": bool(data.get("medals_hidden")),
             "username": data.get("username", ""), "first_name": data.get("first_name", ""),
             "photo_url": data.get("photo_url", "")}
+
 
 @app.post("/api/create-invoice-link")
 async def create_invoice(request: Request, user=Depends(current_user)):
@@ -1011,9 +1245,11 @@ async def create_invoice(request: Request, user=Depends(current_user)):
         raise HTTPException(500, str(e))
     return {"invoice_link": link, "stars": pack["stars"], "coins": pack["coins"]}
 
+
 @app.get("/api/medals")
 async def api_medals():
     return {"medals": list(get_medals_dict().values())}
+
 
 @app.post("/api/me/medals/toggle")
 async def api_toggle_medals(request: Request, user=Depends(current_user)):
@@ -1025,6 +1261,7 @@ async def api_toggle_medals(request: Request, user=Depends(current_user)):
         return d
     atomic_update(uid, upd)
     return {"ok": True, "hidden": hidden}
+
 
 @app.get("/api/referral/info")
 async def api_referral_info(user=Depends(current_user)):
@@ -1050,6 +1287,7 @@ async def api_referral_info(user=Depends(current_user)):
         "bot_username": BOT_USERNAME,
         "invite_link": f"https://t.me/{BOT_USERNAME}?startapp=ref_{uid}",
     }
+
 
 @app.post("/api/referral/create_promo")
 async def api_referral_create_promo(request: Request, user=Depends(current_user)):
@@ -1103,6 +1341,8 @@ async def api_referral_create_promo(request: Request, user=Depends(current_user)
     })
     return {"ok": True, "code": code, "cost": total_cost}
 
+
+# -------- withdraw / deposit --------
 @app.get("/api/withdraw/options")
 async def api_withdraw_options(user=Depends(current_user)):
     uid = str(user["id"])
@@ -1110,22 +1350,27 @@ async def api_withdraw_options(user=Depends(current_user)):
     inv = data.get("inventory", {}) or {}
     items_dict = get_items_dict()
     wd_ids = get_withdrawable_ids()
-    avail = []
+    gp = get_garama_price()
+
+    avail_for_select = []
     total_val = 0
     for iuid, it in inv.items():
-        if it.get("id") in wd_ids and not it.get("bought"):
-            live_it = dict(it)
-            live_it["price"] = items_dict.get(it["id"], {}).get("price", it.get("price", 0))
-            avail.append({"uid": iuid, **live_it})
+        live_it = dict(it)
+        live_it["price"] = int(items_dict.get(it["id"], {}).get("price", it.get("price", 0)))
+        if live_it["price"] >= gp:
+            avail_for_select.append({"uid": iuid, **live_it, "_withdrawable": it.get("id") in wd_ids and not it.get("bought")})
             total_val += int(live_it["price"])
+
     withdrawable_defs = [it for it in items_dict.values() if it["id"] in wd_ids]
     return {
-        "available": avail,
+        "available": avail_for_select,
         "withdrawable_items": withdrawable_defs,
-        "min_value": MIN_WITHDRAW_VALUE,
+        "min_select_value": gp,
+        "min_withdraw_value": gp * 2,
         "total_available_value": total_val,
-        "garama_price": GARAMA_PRICE,
+        "garama_price": gp,
     }
+
 
 @app.post("/api/withdraw/exchange")
 async def api_withdraw_exchange(request: Request, user=Depends(current_user)):
@@ -1135,31 +1380,36 @@ async def api_withdraw_exchange(request: Request, user=Depends(current_user)):
     target_ids = body.get("target_ids", [])
     if not isinstance(source_uids, list) or not source_uids or not isinstance(target_ids, list) or not target_ids:
         raise HTTPException(400, "Выберите предметы для обмена")
-    
+
     items_dict = get_items_dict()
     wd_ids = get_withdrawable_ids()
+    gp = get_garama_price()
     uid = str(user["id"])
     data = get_user_data(uid)
     inv = data.get("inventory", {}) or {}
-    
+
     source_total = 0
     for suid in source_uids:
         if suid not in inv: raise HTTPException(400, "Исходный предмет не найден")
-        source_total += int(items_dict.get(inv[suid]["id"], {}).get("price", inv[suid].get("price", 0)))
-        
+        it = inv[suid]
+        price = int(items_dict.get(it["id"], {}).get("price", it.get("price", 0)))
+        if price < gp:
+            raise HTTPException(400, f"Можно выбирать только предметы от {gp} монет")
+        source_total += price
+
     target_total = 0
     targets = []
     for tid in target_ids:
         if tid not in wd_ids:
-            raise HTTPException(400, f"Предмет {tid} не подходит для обмена")
+            raise HTTPException(400, f"Предмет {tid} не подходит для вывода")
         tgt = items_dict.get(tid)
         if not tgt: raise HTTPException(400, f"Неизвестный предмет {tid}")
         targets.append(tgt)
         target_total += int(tgt["price"])
-        
+
     if target_total > source_total:
         raise HTTPException(400, "Цели дороже источников")
-        
+
     remainder = source_total - target_total
 
     def upd(d):
@@ -1176,6 +1426,7 @@ async def api_withdraw_exchange(request: Request, user=Depends(current_user)):
     new_data = get_user_data(uid)
     return {"ok": True, "balance": new_data["balance"], "inventory": new_data["inventory"], "remainder": remainder}
 
+
 @app.post("/api/withdraw/request")
 async def api_withdraw_request(request: Request, user=Depends(current_user)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1189,6 +1440,8 @@ async def api_withdraw_request(request: Request, user=Depends(current_user)):
     inv = data.get("inventory", {}) or {}
     items_dict = get_items_dict()
     wd_ids = get_withdrawable_ids()
+    gp = get_garama_price()
+    min_withdraw = gp * 2
     total = 0
     selected = []
     for iuid in item_uids:
@@ -1197,11 +1450,11 @@ async def api_withdraw_request(request: Request, user=Depends(current_user)):
         if it.get("id") not in wd_ids or it.get("bought"):
             raise HTTPException(400, f"Предмет {it.get('name')} нельзя вывести")
         live_it = dict(it)
-        live_it["price"] = items_dict.get(it["id"], {}).get("price", it.get("price", 0))
+        live_it["price"] = int(items_dict.get(it["id"], {}).get("price", it.get("price", 0)))
         selected.append(live_it)
         total += int(live_it["price"])
-    if total < MIN_WITHDRAW_VALUE:
-        raise HTTPException(400, f"Минимум {MIN_WITHDRAW_VALUE} монет (≈2 гарамы)")
+    if total < min_withdraw:
+        raise HTTPException(400, f"Минимум {min_withdraw} монет (≈2 гарамы по {gp})")
 
     def upd(d):
         inv2 = d.get("inventory", {})
@@ -1221,6 +1474,7 @@ async def api_withdraw_request(request: Request, user=Depends(current_user)):
     })
     return {"ok": True, "request_id": rid, "total": total}
 
+
 @app.get("/api/withdraw/my_requests")
 async def api_withdraw_my(user=Depends(current_user)):
     if not FIREBASE_OK: return {"requests": []}
@@ -1229,6 +1483,7 @@ async def api_withdraw_my(user=Depends(current_user)):
         allr = fbdb.reference("withdraw_requests").get() or {}
         return {"requests": [r for r in allr.values() if isinstance(r, dict) and r.get("user_uid") == uid]}
     except Exception: return {"requests": []}
+
 
 @app.post("/api/withdraw/cancel")
 async def api_withdraw_cancel_user(request: Request, user=Depends(current_user)):
@@ -1239,7 +1494,6 @@ async def api_withdraw_cancel_user(request: Request, user=Depends(current_user))
     req = req_ref.get()
     if not req or req.get("user_uid") != uid: raise HTTPException(403, "Нет доступа")
     if req.get("status") not in ("pending", "scheduled"): raise HTTPException(400, "Нельзя отменить")
-    
     req_ref.update({"status": "cancelled"})
     def upd(d):
         inv = d.setdefault("inventory", {})
@@ -1253,12 +1507,15 @@ async def api_withdraw_cancel_user(request: Request, user=Depends(current_user))
     atomic_update(uid, upd)
     return {"ok": True}
 
+
 @app.get("/api/deposit/options")
 async def api_deposit_options(user=Depends(current_user)):
     items_dict = get_items_dict()
     dep_ids = get_depositable_ids()
+    gp = get_garama_price()
     available = [it for it in items_dict.values() if it["id"] in dep_ids]
-    return {"available": available, "min_value": GARAMA_PRICE}
+    return {"available": available, "min_value": gp, "garama_price": gp}
+
 
 @app.post("/api/deposit/request")
 async def api_deposit_request(request: Request, user=Depends(current_user)):
@@ -1271,7 +1528,6 @@ async def api_deposit_request(request: Request, user=Depends(current_user)):
     if item_id not in items_dict: raise HTTPException(400, "Предмет не найден")
     item = items_dict[item_id]
     if item_id not in get_depositable_ids(): raise HTTPException(400, "Этот предмет нельзя получить через пополнение")
-    
     uid = str(user["id"])
     rid = "dp_" + uuid.uuid4().hex[:10]
     fbdb.reference(f"deposit_requests/{rid}").set({
@@ -1282,6 +1538,7 @@ async def api_deposit_request(request: Request, user=Depends(current_user)):
     })
     return {"ok": True, "request_id": rid}
 
+
 @app.get("/api/deposit/my_requests")
 async def api_deposit_my(user=Depends(current_user)):
     if not FIREBASE_OK: return {"requests": []}
@@ -1290,6 +1547,7 @@ async def api_deposit_my(user=Depends(current_user)):
         allr = fbdb.reference("deposit_requests").get() or {}
         return {"requests": [r for r in allr.values() if isinstance(r, dict) and r.get("user_uid") == uid]}
     except Exception: return {"requests": []}
+
 
 @app.post("/api/deposit/cancel")
 async def api_deposit_cancel_user(request: Request, user=Depends(current_user)):
@@ -1303,101 +1561,13 @@ async def api_deposit_cancel_user(request: Request, user=Depends(current_user)):
     req_ref.update({"status": "cancelled"})
     return {"ok": True}
 
-@app.post("/api/chats/find_user")
-async def api_chats_find(request: Request, user=Depends(current_user)):
-    body = await request.json()
-    q = str(body.get("query", "")).strip().lstrip("@")
-    if not q: raise HTTPException(400, "Введите ID или username")
-    if q.isdigit():
-        target_uid = q
-        ud = get_user_data(target_uid, strict=True)
-        if not ud: raise HTTPException(404, "Пользователь не найден")
-        return {"uid": target_uid, "username": ud.get("username", ""), "first_name": ud.get("first_name", "")}
-    if not FIREBASE_OK: raise HTTPException(503)
-    try:
-        users = fbdb.reference("users").get() or {}
-        for uid_k, u in users.items():
-            if isinstance(u, dict) and str(u.get("username", "")).lower() == q.lower():
-                return {"uid": str(uid_k), "username": u.get("username", ""), "first_name": u.get("first_name", "")}
-    except Exception: pass
-    raise HTTPException(404, "Пользователь не найден")
 
-@app.get("/api/chats")
-async def api_chats_list(user=Depends(current_user)):
-    if not FIREBASE_OK: return {"chats": []}
-    uid = str(user["id"])
-    try:
-        allchats = fbdb.reference("chats").get() or {}
-        result = []
-        for cid, ch in allchats.items():
-            if not isinstance(ch, dict): continue
-            if uid not in ch.get("members", []): continue
-            last = None
-            msgs = ch.get("messages", {}) or {}
-            if msgs:
-                last_msg = max(msgs.values(), key=lambda m: int(m.get("ts", 0)))
-                last = {"text": last_msg.get("text", ""), "from": last_msg.get("from"),
-                        "ts": int(last_msg.get("ts", 0))}
-            other = [m for m in ch.get("members", []) if m != uid]
-            other_uid = other[0] if other else ""
-            other_data = get_user_data(other_uid, strict=True) or {}
-            result.append({
-                "chat_id": cid, "other_uid": other_uid,
-                "other_name": other_data.get("first_name") or other_data.get("username") or f"ID {other_uid}",
-                "last_message": last,
-            })
-        result.sort(key=lambda x: (x["last_message"]["ts"] if x["last_message"] else 0), reverse=True)
-        return {"chats": result}
-    except Exception: return {"chats": []}
-
-@app.get("/api/chats/{chat_id}/messages")
-async def api_chat_messages(chat_id: str, user=Depends(current_user)):
-    if not FIREBASE_OK: raise HTTPException(503)
-    uid = str(user["id"])
-    try: ch = fbdb.reference(f"chats/{chat_id}").get()
-    except: ch = None
-    if not ch or uid not in ch.get("members", []):
-        raise HTTPException(403, "Нет доступа")
-    msgs = ch.get("messages", {}) or {}
-    return {"messages": sorted(msgs.values(), key=lambda m: int(m.get("ts", 0)))}
-
-@app.post("/api/chats/{chat_id}/send")
-async def api_chat_send(chat_id: str, request: Request, user=Depends(current_user)):
-    if not FIREBASE_OK: raise HTTPException(503)
-    body = await request.json()
-    text = str(body.get("text", "")).strip()
-    if not text or len(text) > 2000: raise HTTPException(400, "Текст 1..2000 символов")
-    uid = str(user["id"])
-    try: ch = fbdb.reference(f"chats/{chat_id}").get()
-    except: ch = None
-    if not ch or uid not in ch.get("members", []):
-        raise HTTPException(403, "Нет доступа")
-    mid = "m_" + uuid.uuid4().hex[:10]
-    fbdb.reference(f"chats/{chat_id}/messages/{mid}").set({
-        "id": mid, "from": uid, "text": text, "ts": int(time.time() * 1000),
-    })
-    return {"ok": True, "message_id": mid}
-
-@app.post("/api/chats/start")
-async def api_chat_start(request: Request, user=Depends(current_user)):
-    if not FIREBASE_OK: raise HTTPException(503)
-    body = await request.json()
-    target_uid = str(body.get("target_uid", "")).strip()
-    if not target_uid or target_uid == str(user["id"]): raise HTTPException(400, "Неверный пользователь")
-    if not get_user_data(target_uid, strict=True): raise HTTPException(404, "Пользователь не найден")
-    cid = chat_id_for(str(user["id"]), target_uid)
-    existing = fbdb.reference(f"chats/{cid}").get()
-    if not existing:
-        fbdb.reference(f"chats/{cid}").set({
-            "chat_id": cid, "members": [str(user["id"]), target_uid],
-            "created_at": int(time.time() * 1000), "messages": {},
-        })
-    return {"ok": True, "chat_id": cid}
-
+# ============ ADMIN ============
 @app.get("/api/admin/items")
 async def admin_get_items(user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
     return {"items": list(get_items_dict().values())}
+
 
 @app.post("/api/admin/item/update")
 async def admin_update_item(request: Request, user=Depends(require_admin)):
@@ -1419,6 +1589,7 @@ async def admin_update_item(request: Request, user=Depends(require_admin)):
     fbdb.reference(f"meta/items_overrides/{item_id}").update(update)
     return {"ok": True}
 
+
 @app.post("/api/admin/item/create")
 async def admin_create_item(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1437,6 +1608,7 @@ async def admin_create_item(request: Request, user=Depends(require_admin)):
     })
     return {"ok": True, "id": iid}
 
+
 @app.post("/api/admin/item/delete")
 async def admin_delete_item(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1449,13 +1621,14 @@ async def admin_delete_item(request: Request, user=Depends(require_admin)):
         fbdb.reference(f"meta/items_extra/{iid}").delete()
     return {"ok": True}
 
+
 @app.post("/api/admin/case/save")
 async def admin_case_save(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
     body = await request.json()
     cid = str(body.get("id", "")).strip()
     if not cid or not re.match(r"^[a-z0-9_]{2,32}$", cid):
-        raise HTTPException(400, "ID кейса 2..32 (a-z, 0-9, _)")
+        raise HTTPException(400, "ID кейса 2..32")
     case = {
         "id": cid,
         "name": str(body.get("name", cid))[:64],
@@ -1471,6 +1644,7 @@ async def admin_case_save(request: Request, user=Depends(require_admin)):
     fbdb.reference(f"meta/cases/{cid}").set(case)
     return {"ok": True, "case": case}
 
+
 @app.post("/api/admin/case/delete")
 async def admin_case_delete(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1483,6 +1657,7 @@ async def admin_case_delete(request: Request, user=Depends(require_admin)):
         fbdb.reference(f"meta/cases/{cid}").delete()
     return {"ok": True}
 
+
 @app.post("/api/admin/section/save")
 async def admin_section_save(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1491,13 +1666,12 @@ async def admin_section_save(request: Request, user=Depends(require_admin)):
     if not sid or not re.match(r"^[a-z0-9_]{2,32}$", sid):
         raise HTTPException(400, "ID секции 2..32")
     sec = {
-        "id": sid,
-        "name": str(body.get("name", sid))[:64],
-        "order": int(body.get("order", 0)),
-        "icon": str(body.get("icon", "📁"))[:8],
+        "id": sid, "name": str(body.get("name", sid))[:64],
+        "order": int(body.get("order", 0)), "icon": str(body.get("icon", "📁"))[:8],
     }
     fbdb.reference(f"meta/sections/{sid}").set(sec)
     return {"ok": True, "section": sec}
+
 
 @app.post("/api/admin/section/delete")
 async def admin_section_delete(request: Request, user=Depends(require_admin)):
@@ -1511,6 +1685,7 @@ async def admin_section_delete(request: Request, user=Depends(require_admin)):
         fbdb.reference(f"meta/sections/{sid}").delete()
     return {"ok": True}
 
+
 @app.post("/api/admin/medal/save")
 async def admin_medal_save(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1519,15 +1694,14 @@ async def admin_medal_save(request: Request, user=Depends(require_admin)):
     if not mid or not re.match(r"^[a-z0-9_]{2,32}$", mid):
         raise HTTPException(400, "ID медали 2..32")
     medal = {
-        "id": mid,
-        "name": str(body.get("name", mid))[:64],
+        "id": mid, "name": str(body.get("name", mid))[:64],
         "description": str(body.get("description", ""))[:512],
-        "icon": str(body.get("icon", "🏅"))[:8],
-        "img": str(body.get("img", ""))[:256],
+        "icon": str(body.get("icon", "🏅"))[:8], "img": str(body.get("img", ""))[:256],
         "color": str(body.get("color", "#fbbf24"))[:16],
     }
     fbdb.reference(f"meta/medals/{mid}").set(medal)
     return {"ok": True, "medal": medal}
+
 
 @app.post("/api/admin/medal/delete")
 async def admin_medal_delete(request: Request, user=Depends(require_admin)):
@@ -1538,6 +1712,7 @@ async def admin_medal_delete(request: Request, user=Depends(require_admin)):
     fbdb.reference(f"meta/medals/{mid}").delete()
     return {"ok": True}
 
+
 @app.post("/api/admin/medal/give")
 async def admin_medal_give(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1545,13 +1720,13 @@ async def admin_medal_give(request: Request, user=Depends(require_admin)):
     target_uid = str(body.get("user_id", "")).strip()
     mid = str(body.get("medal_id", "")).strip()
     if not target_uid or not mid: raise HTTPException(400, "user_id и medal_id обязательны")
-    medal = fbdb.reference(f"meta/medals/{mid}").get()
-    if not medal: raise HTTPException(404, "Медаль не найдена")
+    if not fbdb.reference(f"meta/medals/{mid}").get(): raise HTTPException(404, "Медаль не найдена")
     def upd(d):
         d.setdefault("medals", {})[mid] = True
         return d
     if not atomic_update(target_uid, upd): raise HTTPException(400, "Ошибка")
     return {"ok": True}
+
 
 @app.post("/api/admin/medal/remove")
 async def admin_medal_remove(request: Request, user=Depends(require_admin)):
@@ -1565,6 +1740,7 @@ async def admin_medal_remove(request: Request, user=Depends(require_admin)):
         return d
     if not atomic_update(target_uid, upd): raise HTTPException(400, "Ошибка")
     return {"ok": True}
+
 
 @app.post("/api/admin/event")
 async def admin_set_event(request: Request, user=Depends(require_admin)):
@@ -1587,6 +1763,7 @@ async def admin_set_event(request: Request, user=Depends(require_admin)):
     fbdb.reference("meta/event").set(ev)
     return {"ok": True, "event": ev}
 
+
 @app.post("/api/admin/promo")
 async def admin_create_promo(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1605,19 +1782,91 @@ async def admin_create_promo(request: Request, user=Depends(require_admin)):
              "createdAt": int(time.time() * 1000), "createdBy": str(user["id"])})
     return {"ok": True, "code": code}
 
+
+@app.post("/api/admin/promo/create_topup")
+async def admin_create_topup_promo(request: Request, user=Depends(require_admin)):
+    """То же что /api/admin/promo — но с явным auto/manual флагом и временем."""
+    if not FIREBASE_OK: raise HTTPException(503)
+    body = await request.json()
+    code = str(body.get("code", "")).strip().upper()
+    reward = int(body.get("reward", 0))
+    max_uses = int(body.get("max_uses", 1))
+    duration_min = int(body.get("duration_minutes", 120))
+    if not code or not re.match(r"^[A-Z0-9_-]{2,32}$", code):
+        raise HTTPException(400, "Код 2..32 (A-Z, 0-9, _, -)")
+    if reward < 1 or reward > 100000: raise HTTPException(400, "Награда 1..100000")
+    if max_uses < 1 or max_uses > MAX_PROMO_USES: raise HTTPException(400, "bad uses")
+    if duration_min < 1 or duration_min > 60 * 24 * 30: raise HTTPException(400, "bad duration")
+    ref = fbdb.reference(f"promos/{code}")
+    if ref.get(): raise HTTPException(400, "Промокод уже существует")
+    now = int(time.time() * 1000)
+    ref.set({
+        "reward": reward, "max_uses": max_uses, "used": 0,
+        "type": "coins", "case_id": "",
+        "createdAt": now, "createdBy": str(user["id"]),
+        "expiresAt": now + duration_min * 60 * 1000,
+    })
+    return {"ok": True, "code": code, "expiresAt": now + duration_min * 60 * 1000}
+
+
+@app.post("/api/admin/auto_promo/set")
+async def admin_set_auto_promo(request: Request, user=Depends(require_admin)):
+    """Установить кастомный авто-промо на плашку. Перебьёт авто-генерацию."""
+    if not FIREBASE_OK: raise HTTPException(503)
+    body = await request.json()
+    reward = int(body.get("reward", 10))
+    max_uses = int(body.get("max_uses", 999999999))
+    duration_min = int(body.get("duration_minutes", 120))
+    code = str(body.get("code", "")).strip().upper() or ("MAN" + uuid.uuid4().hex[:8].upper())
+    if not re.match(r"^[A-Z0-9_-]{2,32}$", code):
+        raise HTTPException(400, "Код 2..32 (A-Z, 0-9, _, -)")
+    if reward < 1 or reward > 100000: raise HTTPException(400, "bad reward")
+    if max_uses < 1: max_uses = 1
+    if duration_min < 1 or duration_min > 60 * 24 * 30: raise HTTPException(400, "bad duration")
+
+    now = int(time.time() * 1000)
+    promo_ref = fbdb.reference(f"promos/{code}")
+    if promo_ref.get(): raise HTTPException(400, "Такой промокод уже существует")
+    promo_ref.set({
+        "reward": reward, "max_uses": max_uses, "used": 0,
+        "type": "coins", "case_id": "",
+        "createdAt": now, "createdBy": str(user["id"]),
+        "expiresAt": now + duration_min * 60 * 1000,
+    })
+    meta = {
+        "code": code, "reward": reward,
+        "max_uses": max_uses, "used": 0,
+        "expiresAt": now + duration_min * 60 * 1000,
+        "manual": True,
+    }
+    fbdb.reference("meta/auto_promo_manual").set(meta)
+    return {"ok": True, "promo": meta}
+
+
+@app.post("/api/admin/auto_promo/clear")
+async def admin_clear_auto_promo(user=Depends(require_admin)):
+    if not FIREBASE_OK: raise HTTPException(503)
+    fbdb.reference("meta/auto_promo_manual").delete()
+    return {"ok": True}
+
+
 @app.get("/api/admin/promos")
 async def admin_list_promos(user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
     try: promos = fbdb.reference("promos").get() or {}
     except: promos = {}
     result = []
+    now = int(time.time() * 1000)
     for code, p in promos.items():
         if not isinstance(p, dict): continue
+        exp = int(p.get("expiresAt", 0) or 0)
         result.append({"code": code, "reward": p.get("reward", 0), "used": p.get("used", 0),
                        "max_uses": p.get("max_uses", 0), "createdAt": p.get("createdAt", 0),
-                       "type": p.get("type", "coins"), "case_id": p.get("case_id", "")})
+                       "type": p.get("type", "coins"), "case_id": p.get("case_id", ""),
+                       "expiresAt": exp, "auto": bool(p.get("auto"))})
     result.sort(key=lambda x: x.get("createdAt", 0), reverse=True)
     return {"promos": result}
+
 
 @app.post("/api/admin/promo/delete")
 async def admin_delete_promo(request: Request, user=Depends(require_admin)):
@@ -1627,6 +1876,7 @@ async def admin_delete_promo(request: Request, user=Depends(require_admin)):
     if not code: raise HTTPException(400, "no code")
     fbdb.reference(f"promos/{code}").delete()
     return {"ok": True}
+
 
 @app.post("/api/admin/give")
 async def admin_give(request: Request, user=Depends(require_admin)):
@@ -1655,6 +1905,7 @@ async def admin_give(request: Request, user=Depends(require_admin)):
     if not atomic_update(target_id, upd): raise HTTPException(400, "Ошибка")
     return {"ok": True, "gave": gave}
 
+
 @app.post("/api/admin/reset_cooldowns")
 async def admin_reset_cooldowns(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1664,9 +1915,11 @@ async def admin_reset_cooldowns(request: Request, user=Depends(require_admin)):
     def upd(d):
         d["lastFree"] = 0
         d["lastUser"] = 0
+        d["refCaseOpened"] = False
         return d
     if not atomic_update(target_id, upd): raise HTTPException(400, "Ошибка")
     return {"ok": True}
+
 
 @app.post("/api/admin/grant_admin")
 async def admin_grant_admin(request: Request, user=Depends(require_admin)):
@@ -1676,6 +1929,7 @@ async def admin_grant_admin(request: Request, user=Depends(require_admin)):
     if not target: raise HTTPException(400, "user_id")
     fbdb.reference(f"meta/admins/{target}").set(True)
     return {"ok": True}
+
 
 @app.post("/api/admin/revoke_admin")
 async def admin_revoke_admin(request: Request, user=Depends(require_admin)):
@@ -1687,6 +1941,7 @@ async def admin_revoke_admin(request: Request, user=Depends(require_admin)):
         raise HTTPException(400, "Нельзя снять с хардкод админа")
     fbdb.reference(f"meta/admins/{target}").delete()
     return {"ok": True}
+
 
 @app.post("/api/admin/poll")
 async def admin_create_poll(request: Request, user=Depends(require_admin)):
@@ -1714,11 +1969,13 @@ async def admin_create_poll(request: Request, user=Depends(require_admin)):
     fbdb.reference("meta/poll").set(poll)
     return {"ok": True}
 
+
 @app.post("/api/admin/poll/end")
 async def admin_end_poll(user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
     fbdb.reference("meta/poll").delete()
     return {"ok": True}
+
 
 @app.get("/api/admin/withdrawals")
 async def admin_withdrawals(user=Depends(require_admin)):
@@ -1729,6 +1986,7 @@ async def admin_withdrawals(user=Depends(require_admin)):
         reqs.sort(key=lambda r: r.get("created_at", 0), reverse=True)
         return {"requests": reqs}
     except Exception: return {"requests": []}
+
 
 @app.post("/api/admin/withdrawal/schedule")
 async def admin_withdrawal_schedule(request: Request, user=Depends(require_admin)):
@@ -1743,6 +2001,7 @@ async def admin_withdrawal_schedule(request: Request, user=Depends(require_admin
     })
     return {"ok": True}
 
+
 @app.post("/api/admin/withdrawal/complete")
 async def admin_withdrawal_complete(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1754,6 +2013,7 @@ async def admin_withdrawal_complete(request: Request, user=Depends(require_admin
     })
     return {"ok": True}
 
+
 @app.post("/api/admin/withdrawal/cancel")
 async def admin_withdrawal_cancel(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1762,6 +2022,7 @@ async def admin_withdrawal_cancel(request: Request, user=Depends(require_admin))
     if not rid: raise HTTPException(400, "no id")
     fbdb.reference(f"withdraw_requests/{rid}").update({"status": "cancelled"})
     return {"ok": True}
+
 
 @app.get("/api/admin/deposits")
 async def admin_deposits(user=Depends(require_admin)):
@@ -1773,6 +2034,7 @@ async def admin_deposits(user=Depends(require_admin)):
         return {"requests": reqs}
     except Exception: return {"requests": []}
 
+
 @app.post("/api/admin/deposit/update")
 async def admin_deposit_update(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1781,33 +2043,28 @@ async def admin_deposit_update(request: Request, user=Depends(require_admin)):
     status = str(body.get("status", ""))
     comment = str(body.get("comment", ""))[:256]
     sched_at = int(body.get("scheduled_at", 0))
-    
-    if not rid or status not in ("pending", "approved", "rejected", "scheduled"): 
+    if not rid or status not in ("pending", "approved", "rejected", "scheduled"):
         raise HTTPException(400, "bad args")
-    
     req_ref = fbdb.reference(f"deposit_requests/{rid}")
     req = req_ref.get()
     if not req: raise HTTPException(404, "Заявка не найдена")
-    
     if status == "approved" and req.get("status") != "approved":
         target_uid = req["user_uid"]
         item_id = req["item_id"]
         items_dict = get_items_dict()
         if item_id not in items_dict: raise HTTPException(400, "Предмет не найден на сайте")
-        
         def upd(d):
             new_item = make_inv_item(items_dict[item_id])
             d.setdefault("inventory", {})[new_item["uid"]] = new_item
             return d
         if not atomic_update(target_uid, upd):
             raise HTTPException(400, "Ошибка выдачи предмета игроку")
-
     update_data = {"status": status, "comment": comment}
     if status == "scheduled":
         update_data["scheduled_at"] = sched_at
-        
     req_ref.update(update_data)
     return {"ok": True}
+
 
 @app.post("/api/admin/lists/save")
 async def admin_lists_save(request: Request, user=Depends(require_admin)):
@@ -1815,13 +2072,12 @@ async def admin_lists_save(request: Request, user=Depends(require_admin)):
     body = await request.json()
     wd_ids = body.get("withdrawable", [])
     dep_ids = body.get("depositable", [])
-    
     if isinstance(wd_ids, list):
         fbdb.reference("meta/withdrawable_items").set({k: True for k in wd_ids})
     if isinstance(dep_ids, list):
         fbdb.reference("meta/depositable_items").set({k: True for k in dep_ids})
-        
     return {"ok": True}
+
 
 @app.get("/api/admin/stats")
 async def admin_stats(user=Depends(require_admin)):
@@ -1881,6 +2137,7 @@ async def admin_stats(user=Depends(require_admin)):
                             "endsAt": poll.get("endsAt") if poll else None,
                             "totalVotes": sum(int(o.get("votes", 0)) for o in poll.get("options", [])) if poll else 0} if poll else None}
 
+
 @app.post("/webhook/tg")
 async def tg_webhook(request: Request):
     if not bot: raise HTTPException(503)
@@ -1891,6 +2148,7 @@ async def tg_webhook(request: Request):
         await dp.feed_update(bot, update)
     except Exception: log.exception("webhook feed error")
     return {"ok": True}
+
 
 if __name__ == "__main__":
     import uvicorn
