@@ -431,16 +431,30 @@ def make_inv_item(item: dict) -> dict:
     return {**item, "uid": uid}
 
 def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, price: int, method: str, user_id: str):
-    if not FIREBASE_OK: return
+    """Publish a drop with a Firebase-generated unique key and useful diagnostics."""
+    if not FIREBASE_OK:
+        log.error("Live drop not saved: Firebase Admin is not initialized")
+        return False
     try:
-        drop_id = "d_%d_%s" % (int(time.time() * 1000), "".join(random.choices("abcdef", k=4)))
-        fbdb.reference(f"drop_feed/{drop_id}").set({
-            "nick": nick or "Player", "itemId": item_id, "itemName": item_name,
-            "itemImg": item_img or "", "price": int(price), "method": method,
-            "user_id": str(user_id), "ts": int(time.time() * 1000),
-        })
+        now_ms = int(time.time() * 1000)
+        drop = {
+            "nick": str(nick or "Player")[:64],
+            "itemId": str(item_id or ""),
+            "itemName": str(item_name or "Предмет"),
+            "itemImg": str(item_img or ""),
+            "price": int(price or 0),
+            "method": "upgrade" if method == "upgrade" else "case",
+            "user_id": str(user_id),
+            "ts": now_ms,
+        }
+        # push() generates a collision-safe key even when many users win in one millisecond.
+        ref = fbdb.reference("drop_feed").push()
+        ref.set(drop)
+        log.info("Live drop saved: key=%s uid=%s item=%s method=%s", ref.key, user_id, item_id, method)
+        return True
     except Exception:
-        log.exception("Failed to publish live drop")
+        log.exception("Failed to publish live drop (uid=%s, item=%s)", user_id, item_id)
+        return False
 
 def get_active_event() -> dict | None:
     if not FIREBASE_OK: return None
@@ -521,48 +535,159 @@ async def on_message(message: types.Message):
         ]]),
     )
 
+def validate_topup_promo(code: str, uid: str) -> dict | None:
+    """Validate a top-up promo without consuming it. Consumption happens only after payment."""
+    code = str(code or "").strip().upper()
+    if not code:
+        return None
+    if not FIREBASE_OK:
+        raise ValueError("База данных временно недоступна")
+    promo = fbdb.reference(f"promos/{code}").get()
+    if not isinstance(promo, dict):
+        raise ValueError("Промокод не найден")
+    if promo.get("type") != "topup":
+        raise ValueError("Этот код не является промокодом на пополнение")
+    now_ms = int(time.time() * 1000)
+    expires_at = int(promo.get("expiresAt", 0) or 0)
+    if expires_at and expires_at <= now_ms:
+        raise ValueError("Срок действия промокода истёк")
+    reward = int(promo.get("reward", 0) or 0)
+    if not 1 <= reward <= 1000:
+        raise ValueError("Некорректный бонус промокода")
+    max_uses = int(promo.get("max_uses", 0) or 0)
+    used = int(promo.get("used", 0) or 0)
+    if max_uses > 0 and used >= max_uses:
+        raise ValueError("Лимит активаций промокода исчерпан")
+    if (promo.get("claimed_users") or {}).get(uid):
+        raise ValueError("Вы уже использовали этот промокод")
+    user_data = get_user_data(uid) or _default_user()
+    if code in (user_data.get("used_promos") or {}):
+        raise ValueError("Вы уже использовали этот промокод")
+    return {"code": code, "reward": reward}
+
 @dp.pre_checkout_query()
 async def pre_checkout(q: types.PreCheckoutQuery):
     try:
         payload = json.loads(q.invoice_payload)
-        if payload.get("package_id") not in STARS_PACKAGES:
-            await q.answer(ok=False, error_message="Unknown package"); return
+        pack = STARS_PACKAGES.get(payload.get("package_id"))
+        if not pack:
+            await q.answer(ok=False, error_message="Неизвестный пакет")
+            return
+        code = str(payload.get("promo_code") or "").strip().upper()
+        if code:
+            promo = validate_topup_promo(code, str(q.from_user.id))
+            if not promo or int(payload.get("promo_reward", 0) or 0) != promo["reward"]:
+                await q.answer(ok=False, error_message="Промокод больше недоступен")
+                return
         await q.answer(ok=True)
+    except ValueError as e:
+        await q.answer(ok=False, error_message=str(e)[:180])
     except Exception:
-        await q.answer(ok=False, error_message="Bad payload")
+        log.exception("Pre-checkout validation failed")
+        await q.answer(ok=False, error_message="Не удалось проверить оплату. Попробуйте ещё раз.")
 
 @dp.message(lambda m: m.successful_payment)
 async def on_paid(message: types.Message):
     sp = message.successful_payment
-    try: payload = json.loads(sp.invoice_payload)
-    except Exception: return
+    try:
+        payload = json.loads(sp.invoice_payload)
+    except Exception:
+        log.exception("Invalid successful payment payload")
+        return
     pack = STARS_PACKAGES.get(payload.get("package_id"))
-    if not pack: return
+    if not pack:
+        log.error("Successful payment has unknown package: %r", payload)
+        return
     uid = str(message.from_user.id)
     charge_id = sp.telegram_payment_charge_id or sp.provider_payment_charge_id
-    if not charge_id: return
+    if not charge_id:
+        log.error("Successful payment without charge id for uid=%s", uid)
+        return
+
+    # Ignore duplicate Telegram payment updates before touching promo usage.
+    existing = get_user_data(uid) or _default_user()
+    if charge_id in (existing.get("paid_ids") or {}):
+        return
+
+    promo_code = str(payload.get("promo_code") or "").strip().upper()
+    promo_reward = 0
+    promo_claimed = False
+    promo_ref = None
+    if promo_code:
+        try:
+            promo_ref = fbdb.reference(f"promos/{promo_code}")
+            before = promo_ref.get() or {}
+            before_claimed = bool((before.get("claimed_users") or {}).get(uid))
+            now_ms = int(time.time() * 1000)
+            def tx_claim(current):
+                if not isinstance(current, dict) or current.get("type") != "topup":
+                    return None
+                exp = int(current.get("expiresAt", 0) or 0)
+                if exp and exp <= now_ms:
+                    return None
+                claimed = current.setdefault("claimed_users", {})
+                if claimed.get(uid):
+                    return None
+                max_uses = int(current.get("max_uses", 0) or 0)
+                used = int(current.get("used", 0) or 0)
+                if max_uses > 0 and used >= max_uses:
+                    return None
+                reward = int(current.get("reward", 0) or 0)
+                if reward != int(payload.get("promo_reward", 0) or 0) or not 1 <= reward <= 1000:
+                    return None
+                claimed[uid] = {"charge_id": str(charge_id), "claimedAt": now_ms}
+                current["used"] = used + 1
+                return current
+            promo_ref.transaction(tx_claim)
+            after = promo_ref.get() or {}
+            claim_record = (after.get("claimed_users") or {}).get(uid)
+            if (not before_claimed and isinstance(claim_record, dict)
+                    and str(claim_record.get("charge_id")) == str(charge_id)):
+                promo_claimed = True
+                promo_reward = int(after.get("reward", 0) or 0)
+            else:
+                log.warning("Top-up promo %s could not be applied to paid invoice uid=%s", promo_code, uid)
+        except Exception:
+            log.exception("Could not redeem top-up promo %s for uid=%s", promo_code, uid)
+
+    bonus_coins = int(int(pack["coins"]) * promo_reward / 100) if promo_claimed else 0
+    total_coins = int(pack["coins"]) + bonus_coins
+    applied = {"ok": False}
     def upd(d):
+        applied["ok"] = False
         paid = d.setdefault("paid_ids", {})
-        if charge_id in paid: return None
+        if charge_id in paid:
+            return None
         paid[charge_id] = int(time.time() * 1000)
-        pending = d.get("pending_topup_promo") or {}
-        bonus_percent = max(0, min(1000, int(pending.get("reward", 0) or 0)))
-        bonus_coins = int(pack["coins"] * bonus_percent / 100)
-        total_coins = int(pack["coins"]) + bonus_coins
+        if promo_claimed and promo_code:
+            d.setdefault("used_promos", {})[promo_code] = True
         d["balance"] = int(d.get("balance", 0)) + total_coins
-        d.pop("pending_topup_promo", None)
         d["stats"]["donationsTotal"] = int(d["stats"].get("donationsTotal", 0)) + 1
         d["stats"]["starsSpent"] = int(d["stats"].get("starsSpent", 0)) + pack["stars"]
         d["stats"]["totalEarned"] = int(d["stats"].get("totalEarned", 0)) + total_coins
         d["last_topup_promo_bonus"] = bonus_coins
+        applied["ok"] = True
         return d
-    if atomic_update(uid, upd):
-        updated = get_user_data(uid)
-        bonus = int(updated.get("last_topup_promo_bonus", 0) or 0)
-        msg = f"⭐ <b>Оплата прошла!</b>\n+{pack['coins']} монет начислено."
-        if bonus:
-            msg += f"\n🎁 Бонус промокода: +{bonus} монет."
-        await message.answer(msg)
+    if not atomic_update(uid, upd) or not applied["ok"]:
+        if promo_claimed and promo_ref is not None:
+            def rollback(current):
+                if not isinstance(current, dict): return current
+                claim = (current.get("claimed_users") or {}).get(uid)
+                if isinstance(claim, dict) and str(claim.get("charge_id")) == str(charge_id):
+                    current["claimed_users"].pop(uid, None)
+                    current["used"] = max(0, int(current.get("used", 0)) - 1)
+                return current
+            try: promo_ref.transaction(rollback)
+            except Exception: log.exception("Failed to rollback promo claim after payment update error")
+        log.error("Could not credit successful Stars payment uid=%s charge=%s", uid, charge_id)
+        return
+
+    msg = f"⭐ <b>Оплата прошла!</b>\n+{pack['coins']} монет начислено."
+    if bonus_coins:
+        msg += f"\n🎁 Промокод {promo_code}: +{bonus_coins} монет ({promo_reward}%)."
+    elif promo_code:
+        msg += "\n⚠️ Оплата зачислена, но промокод уже закончился или был использован."
+    await message.answer(msg)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -601,9 +726,9 @@ async def api_items():
 
 @app.get("/api/drops/recent")
 async def api_recent_drops():
-    """Read the live-drop feed through the server Firebase credentials."""
+    """Read recent drops using the same Firebase Admin database as drop writers."""
     if not FIREBASE_OK:
-        return {"drops": [], "firebase_ok": False}
+        return {"drops": [], "firebase_ok": False, "error": "Firebase Admin is not initialized"}
     try:
         raw = fbdb.reference("drop_feed").get() or {}
         values = list(raw.values()) if isinstance(raw, dict) else []
@@ -611,14 +736,24 @@ async def api_recent_drops():
         for drop in values:
             if not isinstance(drop, dict):
                 continue
-            if not drop.get("itemId") or not drop.get("itemName"):
+            item_id = str(drop.get("itemId") or "").strip()
+            item_name = str(drop.get("itemName") or "").strip()
+            if not item_id or not item_name:
                 continue
-            clean.append(drop)
-        clean.sort(key=lambda d: int(d.get("ts", 0) or 0), reverse=True)
-        return {"drops": clean[:200], "firebase_ok": True}
-    except Exception:
+            clean.append({
+                "nick": str(drop.get("nick") or "Player"),
+                "itemId": item_id, "itemName": item_name,
+                "itemImg": str(drop.get("itemImg") or ""),
+                "price": int(drop.get("price", 0) or 0),
+                "method": "upgrade" if drop.get("method") == "upgrade" else "case",
+                "user_id": str(drop.get("user_id") or ""),
+                "ts": int(drop.get("ts", 0) or 0),
+            })
+        clean.sort(key=lambda d: d["ts"], reverse=True)
+        return {"drops": clean[:200], "firebase_ok": True, "count": len(clean)}
+    except Exception as e:
         log.exception("Could not read recent drops")
-        return {"drops": [], "firebase_ok": False}
+        return {"drops": [], "firebase_ok": False, "error": str(e)[:180]}
 
 @app.post("/api/presence/heartbeat")
 async def api_presence_heartbeat(user=Depends(current_user)):
@@ -1097,10 +1232,8 @@ async def api_claim_promo(request: Request, user=Depends(current_user)):
     case_id = str(promo_data.get("case_id", "") or "")
     if promo_type not in ("coins", "case", "topup"):
         raise HTTPException(400, "Неизвестный тип промокода")
-    if promo_type == "topup" and not (1 <= reward <= 1000):
-        raise HTTPException(400, "Некорректный бонус пополнения")
-    if promo_type == "topup" and data.get("pending_topup_promo"):
-        raise HTTPException(400, "Сначала используй уже активированный бонус при следующем пополнении звёздами")
+    if promo_type == "topup":
+        raise HTTPException(400, "Промокод на пополнение вводится при выборе пакета монет за Telegram Stars")
     if promo_type == "case":
         cases = get_cases_dict()
         if case_id not in cases: raise HTTPException(400, "Кейс не найден")
@@ -1215,26 +1348,50 @@ async def api_user_profile(target_uid: str, user=Depends(current_user)):
             "username": data.get("username", ""), "first_name": data.get("first_name", ""),
             "photo_url": data.get("photo_url", "")}
 
+@app.post("/api/topup-promo/validate")
+async def api_validate_topup_promo(request: Request, user=Depends(current_user)):
+    body = await request.json()
+    code = str(body.get("code") or "").strip().upper()
+    if not code:
+        raise HTTPException(400, "Введите промокод")
+    try:
+        promo = validate_topup_promo(code, str(user["id"]))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "code": promo["code"], "reward": promo["reward"]}
+
 @app.post("/api/create-invoice-link")
 async def create_invoice(request: Request, user=Depends(current_user)):
     if not bot: raise HTTPException(503, "bot off")
     body = await request.json()
     pack_id = body.get("package_id")
     pack = STARS_PACKAGES.get(pack_id)
-    if not pack: raise HTTPException(400, "unknown package")
-    payload = json.dumps({"package_id": pack_id, "coins": pack["coins"]})
+    if not pack: raise HTTPException(400, "Неизвестный пакет")
+    uid = str(user["id"])
+    promo_code = str(body.get("promo_code") or "").strip().upper()
+    promo = None
+    if promo_code:
+        try:
+            promo = validate_topup_promo(promo_code, uid)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    payload_data = {"package_id": pack_id, "coins": pack["coins"]}
+    if promo:
+        payload_data.update({"promo_code": promo["code"], "promo_reward": promo["reward"]})
+    payload = json.dumps(payload_data, separators=(",", ":"))
     try:
         link = await bot.create_invoice_link(
             title=f"{pack['coins']} монет",
-            description=f"Пакет монет для Brainrots Funny",
+            description=(f"Пакет монет для Brainrots Funny + промо {promo['reward']}%" if promo else "Пакет монет для Brainrots Funny"),
             payload=payload, currency="XTR",
             prices=[LabeledPrice(label=f"{pack['coins']} coins", amount=pack["stars"])],
             provider_token="",
         )
     except Exception as e:
         log.exception("create_invoice error")
-        raise HTTPException(500, str(e))
-    return {"invoice_link": link, "stars": pack["stars"], "coins": pack["coins"]}
+        raise HTTPException(500, "Не удалось создать счёт Telegram")
+    return {"invoice_link": link, "stars": pack["stars"], "coins": pack["coins"],
+            "promo_code": promo["code"] if promo else "", "promo_reward": promo["reward"] if promo else 0}
 
 @app.get("/api/medals")
 async def api_medals():
