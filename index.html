@@ -3592,6 +3592,110 @@
             border-color: var(--accent-blue) !important;
         }
 
+    
+        /* Точная адаптация промо и пополнения для узких экранов */
+        .promo-banner {
+            position: relative;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 14px 16px;
+            margin: 0 0 16px;
+            border: 1px solid rgba(245, 190, 65, .24);
+            border-radius: 16px;
+            background: radial-gradient(circle at 0% 0%, rgba(245,190,65,.13), transparent 55%),
+                        linear-gradient(135deg, rgba(26,29,43,.98), rgba(17,20,31,.98));
+            box-shadow: 0 8px 24px rgba(0,0,0,.16);
+            min-width: 0;
+        }
+        .promo-banner.active { display: flex; }
+        .promo-banner > div { min-width: 0; flex: 1 1 auto; }
+        .promo-banner-code {
+            display: inline-block;
+            max-width: 100%;
+            overflow-wrap: anywhere;
+            color: var(--accent-gold);
+            font-weight: 900;
+            letter-spacing: .7px;
+        }
+        .promo-banner button {
+            flex: 0 0 auto;
+            min-height: 38px;
+            border-radius: 11px;
+            padding: 9px 12px;
+            white-space: nowrap;
+            font-size: 10px;
+            letter-spacing: .25px;
+        }
+        .topup-modal-box {
+            width: min(92vw, 390px);
+            max-width: 390px;
+            padding: 22px;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 22px;
+            background: rgba(20,23,34,.94);
+            box-shadow: 0 22px 70px rgba(0,0,0,.48);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+        }
+        .topup-methods { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 16px 0; }
+        .topup-method {
+            min-width: 0;
+            min-height: 104px;
+            border: 1px solid rgba(255,255,255,.10);
+            background: linear-gradient(145deg, rgba(255,255,255,.075), rgba(255,255,255,.025));
+            border-radius: 15px;
+            padding: 14px 8px;
+            transition: transform .18s ease, border-color .18s ease, background .18s ease;
+        }
+        .topup-method:active { transform: scale(.98); }
+        .topup-method i { font-size: 22px; margin-bottom: 9px; }
+        .topup-modal-box .promo-box {
+            border: 1px solid rgba(255,255,255,.09);
+            background: rgba(0,0,0,.16);
+            border-radius: 14px;
+            padding: 13px;
+        }
+        .topup-modal-box .promo-input { width: 100%; box-sizing: border-box; }
+        .balance-plus {
+            width: 23px; height: 23px; min-width: 23px;
+            border: 0; box-shadow: 0 2px 10px rgba(245,190,65,.24);
+            font-size: 13px; line-height: 1;
+        }
+        .upg-online-panel {
+            margin: 0 0 14px;
+            padding: 13px 14px;
+            border: 1px solid var(--border);
+            border-radius: 15px;
+            background: linear-gradient(135deg, rgba(24,29,42,.96), rgba(17,20,30,.96));
+        }
+        .upg-online-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+        .upg-online-title { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:900; letter-spacing:.5px; }
+        .upg-online-count { color:var(--accent-green); font-size:12px; font-weight:900; white-space:nowrap; }
+        .upg-online-list { display:flex; flex-wrap:wrap; gap:7px; }
+        .upg-online-player {
+            display:inline-flex; align-items:center; gap:6px; max-width:100%;
+            padding:6px 9px; border-radius:999px;
+            border:1px solid rgba(34,197,94,.18); background:rgba(34,197,94,.07);
+            color:var(--text-main); font-size:11px; font-weight:700;
+        }
+        .upg-online-player span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .upg-online-dot { width:6px; height:6px; flex:0 0 6px; border-radius:50%; background:#22c55e; box-shadow:0 0 8px rgba(34,197,94,.7); }
+        @media (max-width: 600px) {
+            .promo-banner { align-items:stretch; flex-direction:column; gap:10px; padding:12px; margin-bottom:12px; border-radius:14px; }
+            .promo-banner > div { width:100%; }
+            .promo-banner button { width:100%; min-height:40px; padding:10px 12px; font-size:10px; }
+            .promo-banner > div > div:nth-child(2) { font-size:13px !important; line-height:1.4; }
+            .promo-banner > div > div:nth-child(3) { font-size:10px !important; }
+            .topup-modal-box { width:calc(100vw - 28px); max-width:390px; padding:19px 15px 15px; border-radius:19px; }
+            .topup-modal-box .modal-title { font-size:19px; margin-bottom:5px; }
+            .topup-methods { gap:8px; margin:13px 0; }
+            .topup-method { min-height:94px; padding:12px 6px; font-size:11px; }
+            .topup-modal-box .promo-box { padding:11px; }
+            .upg-online-panel { padding:11px; }
+        }
+
     </style>
 </head>
 <body>
@@ -3729,6 +3833,13 @@
 <!-- ========================================== -->
 <div id="section-upgrader" class="section">
     <h2 class="section-title" style="margin-bottom:15px;">Апгрейд</h2>
+    <div class="upg-online-panel" id="upg-online-panel">
+        <div class="upg-online-head">
+            <div class="upg-online-title"><span class="live-dot" style="background:#22c55e;box-shadow:0 0 10px #22c55e;"></span> ИГРОКИ ОНЛАЙН</div>
+            <div class="upg-online-count" id="upg-online-count">0 онлайн</div>
+        </div>
+        <div class="upg-online-list" id="upg-online-list"><span style="font-size:11px;color:var(--text-muted);">Подключаемся к Firebase...</span></div>
+    </div>
     <div class="upg-container">
         <div class="upg-layout">
             <div class="upg-left" id="upg-input-box" onclick="window.openInvPicker()">
@@ -4562,9 +4673,10 @@
     const feedRef = ref(fbDb, 'drop_feed');
     onValue(feedRef, (snap) => {
         const val = snap.val() || {};
-        const arr = Object.values(val).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 200);
+        const arr = Object.values(val).sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0)).slice(0, 200);
+        window.__firebaseDropFeed = arr;
         if (window.updateDropFeed) window.updateDropFeed(arr);
-    });
+    }, (error) => console.warn('Firebase live drops read failed:', error));
 
     // Слушатель для конфигурации (лого, ракета и т.д.)
     const configRef = ref(fbDb, 'meta/config');
@@ -6110,10 +6222,6 @@
         isLocalRocketPlaying = false;
         window.updateRocketUI();
         if (rocketWaitTimer) clearInterval(rocketWaitTimer);
-        const fakeNames = ['Kneo', 'User123', 'Brainrot', 'ProGamer', 'Noob', 'Lucky', 'RocketMan'];
-        const randomName = fakeNames[Math.floor(Math.random() * fakeNames.length)] + Math.floor(Math.random() * 99);
-        const fakeBet = Math.floor(Math.random() * 500) + 10;
-        if (Math.random() < 0.7) window.addRocketHistory(randomName, fakeBet, false, 1.0);
         rocketWaitTimer = setInterval(() => {
             rocketWaitSeconds = Math.max(0, Math.ceil((rocketNextStartAt - Date.now()) / 1000));
             document.getElementById('rocket-mult').textContent = `Ожидание ${rocketWaitSeconds}с`;
@@ -6138,12 +6246,6 @@
             const rx = Math.min(80, rocketMultiplier * 15);
             const ry = Math.min(80, rocketMultiplier * 15);
             document.getElementById('rocket-img').style.transform = `translate(${rx}px, -${ry}px)`;
-            if (Math.random() < 0.05 && rocketMultiplier > 1.1) {
-                const fakeNames = ['Kneo', 'User123', 'Brainrot', 'ProGamer', 'Noob', 'Lucky', 'RocketMan'];
-                const randomName = fakeNames[Math.floor(Math.random() * fakeNames.length)] + Math.floor(Math.random() * 99);
-                const fakeBet = Math.floor(Math.random() * 500) + 10;
-                window.addRocketHistory(randomName, Math.floor(fakeBet * rocketMultiplier), true, rocketMultiplier);
-            }
             if (isLocalRocketPlaying) {
                 currentCashoutAmount = Math.floor(rocketTotalBet * rocketMultiplier);
                 document.getElementById('rocket-cashout-val').textContent = `${currentCashoutAmount} 🪙 (${rocketMultiplier.toFixed(2)}x)`;
@@ -6692,8 +6794,17 @@
     };
 
     window.updateDropFeed = function(arr) {
-        dropFeedData = (Array.isArray(arr) ? arr : []).filter(d => d && d.itemName && d.itemId).sort((a,b) => Number(b.ts||0)-Number(a.ts||0));
+        dropFeedData = (Array.isArray(arr) ? arr : []).filter(d => d && d.itemName && d.itemId)
+            .sort((a,b) => Number(b.ts||0)-Number(a.ts||0));
         window.renderLiveFeed();
+    };
+
+    // Firebase server API is the reliable source when public RTDB reads are restricted.
+    window.loadRecentDrops = async function(){
+        try {
+            const result = await window.apiCall('/api/drops/recent');
+            if (result.firebase_ok && Array.isArray(result.drops)) window.updateDropFeed(result.drops);
+        } catch (err) { console.warn('Recent drops load failed:', err.message); }
     };
 
     window.buildTopDrop = function(best){
@@ -6730,6 +6841,52 @@
     // ==========================================
     // ЗАГРУЗКА ДАННЫХ
     // ==========================================
+    let presenceHeartbeatTimer = null;
+    let presenceRefreshTimer = null;
+    window.renderOnlinePlayers = function(data){
+        const countEl = document.getElementById('upg-online-count');
+        const listEl = document.getElementById('upg-online-list');
+        if (!countEl || !listEl) return;
+        const players = Array.isArray(data?.online) ? data.online : [];
+        countEl.textContent = `${Number(data?.count ?? players.length)} онлайн`;
+        if (!data?.firebase_ok) {
+            listEl.innerHTML = '<span style="font-size:11px;color:var(--text-muted);">Онлайн временно недоступен</span>';
+            return;
+        }
+        if (!players.length) {
+            listEl.innerHTML = '<span style="font-size:11px;color:var(--text-muted);">Пока никого нет. Будь первым!</span>';
+            return;
+        }
+        listEl.innerHTML = players.slice(0,24).map(player => {
+            const label = player.username ? '@' + player.username : (player.name || 'Игрок');
+            return `<div class="upg-online-player"><span class="upg-online-dot"></span><span>${window.escapeHtml(label)}</span></div>`;
+        }).join('');
+    };
+    window.refreshOnlinePlayers = async function(){
+        try {
+            const data = await window.apiCall('/api/presence/online');
+            window.renderOnlinePlayers(data);
+        } catch (err) { console.warn('Online players refresh failed:', err.message); }
+    };
+    window.sendPresenceHeartbeat = async function(){
+        try { await window.apiCall('/api/presence/heartbeat', 'POST', {}); }
+        catch (err) { console.warn('Online heartbeat failed:', err.message); }
+    };
+    window.startPresence = async function(){
+        if (presenceHeartbeatTimer) clearInterval(presenceHeartbeatTimer);
+        if (presenceRefreshTimer) clearInterval(presenceRefreshTimer);
+        await window.sendPresenceHeartbeat();
+        await window.refreshOnlinePlayers();
+        presenceHeartbeatTimer = setInterval(window.sendPresenceHeartbeat, 20000);
+        presenceRefreshTimer = setInterval(window.refreshOnlinePlayers, 12000);
+        if (!window.__presenceVisibilityBound) {
+            window.__presenceVisibilityBound = true;
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) { window.sendPresenceHeartbeat(); window.refreshOnlinePlayers(); }
+            });
+        }
+    };
+
     window.loadItems = async function(){
         try{
             const r = await window.apiCall('/api/items');
@@ -7797,6 +7954,9 @@
         window.switchTab('cases');
         window.renderDonate();
         window.loadData().then(() => {
+            window.startPresence();
+            window.loadRecentDrops();
+            setInterval(window.loadRecentDrops, 10000);
             window.checkRef();
             window.loadEvent();
             window.loadPoll();
