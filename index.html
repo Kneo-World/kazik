@@ -202,6 +202,42 @@
             gap: 4px;
             flex-shrink: 0;
         }
+        .balance-plus {
+            width: 19px;
+            height: 19px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--accent-gold);
+            color: #111;
+            font-size: 11px;
+            font-weight: 900;
+            margin-left: 3px;
+            cursor: pointer;
+        }
+        .balance-plus:hover { transform: scale(1.08); }
+        .promo-banner {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 13px 15px;
+            margin: 0 0 18px;
+            border: 1px solid rgba(251,191,36,.35);
+            border-radius: 14px;
+            background: linear-gradient(120deg, rgba(251,191,36,.12), rgba(59,130,246,.08));
+        }
+        .promo-banner.active { display: flex; }
+        .promo-banner-code { color: var(--accent-gold); font-weight: 900; letter-spacing: 1px; }
+        .promo-banner button { flex-shrink: 0; }
+        .topup-modal-box { max-width: 340px; backdrop-filter: blur(14px); }
+        .topup-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 12px 0 16px; }
+        .topup-method {
+            border: 1px solid var(--border); background: rgba(255,255,255,.04);
+            color: var(--text-main); border-radius: 12px; padding: 15px 8px; font-weight: 800;
+        }
+        .topup-method i { display:block; font-size:23px; margin-bottom:8px; color:var(--accent-gold); }
 
         /* ========================================== */
         /* МОБИЛЬНОЕ БОКОВОЕ МЕНЮ                     */
@@ -2403,140 +2439,6 @@
         }
 
         /* ========================================== */
-        /* ЧАТЫ                                       */
-        /* ========================================== */
-        .chat-list-item {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 12px;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            margin-bottom: 8px;
-            cursor: pointer;
-            transition: 0.2s;
-        }
-
-        .chat-list-item:hover {
-            border-color: var(--accent-blue);
-        }
-
-        .chat-list-item .avatar {
-            width: 44px;
-            height: 44px;
-            border-radius: 50%;
-            background: var(--accent-blue);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 900;
-            flex-shrink: 0;
-            overflow: hidden;
-        }
-
-        .chat-list-item .avatar img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-        }
-
-        .chat-list-item .info {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .chat-list-item .name {
-            font-size: 14px;
-            font-weight: 800;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .chat-list-item .last-msg {
-            font-size: 11px;
-            color: var(--text-muted);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            margin-top: 2px;
-        }
-
-        .chat-messages {
-            background: var(--bg-input);
-            border: 1px solid var(--border);
-            border-radius: 15px;
-            padding: 12px;
-            height: calc(100vh - 300px);
-            min-height: 300px;
-            max-height: 600px;
-            overflow-y: auto;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            margin-bottom: 10px;
-        }
-
-        .chat-msg {
-            max-width: 80%;
-            padding: 8px 12px;
-            border-radius: 12px;
-            font-size: 13px;
-            word-wrap: break-word;
-            line-height: 1.4;
-        }
-
-        .chat-msg.mine {
-            background: var(--accent-blue);
-            color: #fff;
-            align-self: flex-end;
-            border-bottom-right-radius: 3px;
-        }
-
-        .chat-msg.theirs {
-            background: #1c1f2b;
-            border: 1px solid var(--border);
-            color: var(--text-main);
-            align-self: flex-start;
-            border-bottom-left-radius: 3px;
-        }
-
-        .chat-msg .time {
-            font-size: 9px;
-            opacity: 0.6;
-            margin-top: 3px;
-            display: block;
-        }
-
-        .chat-input-row {
-            display: flex;
-            gap: 8px;
-        }
-
-        .chat-input-row input {
-            flex: 1;
-            background: var(--bg-input);
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 12px;
-            color: var(--text-main);
-            font-size: 14px;
-            outline: none;
-        }
-
-        .chat-input-row button {
-            padding: 12px 16px;
-            border-radius: 10px;
-            background: var(--accent-blue);
-            color: #fff;
-            border: none;
-            font-weight: 800;
-            cursor: pointer;
-            font-size: 14px;
-        }
-
-        /* ========================================== */
         /* ПРОФИЛЬ                                    */
         /* ========================================== */
         .profile-banner {
@@ -3707,9 +3609,6 @@
         <div class="pc-nav-item" data-tab="rocket" onclick="window.switchTab('rocket')"><i class="fa-solid fa-rocket"></i> Ракета</div>
         <div class="pc-nav-item" data-tab="referral" onclick="window.switchTab('referral')"><i class="fa-solid fa-users"></i> Реферал</div>
         <div class="pc-nav-item" data-tab="withdraw" onclick="window.switchTab('withdraw')"><i class="fa-solid fa-arrow-up-from-bracket"></i> Вывод</div>
-        <div class="pc-nav-item" data-tab="deposit" onclick="window.switchTab('deposit')"><i class="fa-solid fa-circle-down"></i> Пополнение</div>
-        <div class="pc-nav-item" data-tab="donate" onclick="window.switchTab('donate')"><i class="fa-solid fa-star"></i> Звёзды</div>
-        <div class="pc-nav-item" data-tab="chats" onclick="window.switchTab('chats')"><i class="fa-solid fa-comments"></i> Чаты</div>
         <div class="pc-nav-item" data-tab="settings" onclick="window.switchTab('settings')"><i class="fa-solid fa-gear"></i> Настройки</div>
         <div class="pc-nav-item admin" data-tab="admin" id="pc-nav-admin" style="display:none;" onclick="window.switchTab('admin')"><i class="fa-solid fa-shield-halved"></i> Админ</div>
     </div>
@@ -3717,7 +3616,7 @@
         <div class="pc-avatar" id="pc-avatar">?</div>
         <div class="pc-info">
             <div class="pc-name" id="pc-name">Игрок</div>
-            <div class="pc-bal"><i class="fa-solid fa-coins"></i> <span id="pc-balance">0</span></div>
+            <div class="pc-bal"><i class="fa-solid fa-coins"></i> <span id="pc-balance">0</span><button class="balance-plus" onclick="event.stopPropagation();window.openTopupModal()" aria-label="Пополнить">+</button></div>
         </div>
     </div>
 </div>
@@ -3734,7 +3633,7 @@
     <div class="header-profile" onclick="window.switchTab('profile')">
         <div class="header-avatar" id="h-avatar">?</div>
         <div class="header-name" id="h-name">Игрок</div>
-        <div class="header-balance"><i class="fa-solid fa-coins"></i> <span id="h-balance">0</span></div>
+        <div class="header-balance"><i class="fa-solid fa-coins"></i> <span id="h-balance">0</span><button class="balance-plus" onclick="event.stopPropagation();window.openTopupModal()" aria-label="Пополнить">+</button></div>
     </div>
 </div>
 
@@ -3747,7 +3646,7 @@
         <div class="sidebar-avatar" id="s-avatar">?</div>
         <div class="sidebar-user-info">
             <div class="sidebar-name" id="s-name">Игрок</div>
-            <div class="sidebar-bal"><i class="fa-solid fa-coins"></i> <span id="s-balance">0</span></div>
+            <div class="sidebar-bal"><i class="fa-solid fa-coins"></i> <span id="s-balance">0</span><button class="balance-plus" onclick="event.stopPropagation();window.openTopupModal()" aria-label="Пополнить">+</button></div>
         </div>
     </div>
     <div class="sidebar-nav">
@@ -3756,9 +3655,6 @@
         <div class="nav-item" data-tab="rocket" onclick="window.switchTab('rocket')"><i class="fa-solid fa-rocket"></i> Ракета</div>
         <div class="nav-item" data-tab="referral" onclick="window.switchTab('referral')"><i class="fa-solid fa-users"></i> Реферал</div>
         <div class="nav-item" data-tab="withdraw" onclick="window.switchTab('withdraw')"><i class="fa-solid fa-arrow-up-from-bracket"></i> Вывод</div>
-        <div class="nav-item" data-tab="deposit" onclick="window.switchTab('deposit')"><i class="fa-solid fa-circle-down"></i> Пополнение</div>
-        <div class="nav-item" data-tab="donate" onclick="window.switchTab('donate')"><i class="fa-solid fa-star"></i> Звёзды</div>
-        <div class="nav-item" data-tab="chats" onclick="window.switchTab('chats')"><i class="fa-solid fa-comments"></i> Чаты</div>
         <div class="nav-item admin" data-tab="admin" id="nav-admin" style="display:none;" onclick="window.switchTab('admin')"><i class="fa-solid fa-shield-halved"></i> Админ</div>
     </div>
 </div>
@@ -3772,6 +3668,14 @@
         <div class="live-feed-title"><span class="live-dot"></span> Последние дропы</div>
         <div class="top-drop-day" id="top-drop-day" style="display:none;"></div>
         <div class="live-feed" id="live-feed"><div class="live-feed-empty">Загрузка...</div></div>
+    </div>
+    <div class="promo-banner" id="promo-banner">
+        <div>
+            <div style="font-size:11px;color:var(--text-muted);font-weight:800;text-transform:uppercase;">Промокод на пополнение</div>
+            <div style="font-size:14px;margin-top:3px;">Код: <span class="promo-banner-code" id="promo-banner-code"></span> • бонус <b id="promo-banner-reward">10%</b></div>
+            <div style="font-size:10px;color:var(--text-muted);margin-top:3px;" id="promo-banner-expiry"></div>
+        </div>
+        <button class="btn gold small" id="promo-banner-use" onclick="window.openTopupModal(document.getElementById('promo-banner-code').textContent)">ПОПОЛНИТЬ С ПРОМОКОДОМ</button>
     </div>
     <div class="event-banner" id="event-banner" style="display:none;"></div>
     <div class="poll-banner" id="poll-banner" style="display:none;"></div>
@@ -3796,6 +3700,13 @@
         <div class="roulette-multi-wrap" id="roulette-multi-wrap"></div>
     </div>
     <div class="open-controls">
+        <div id="free-subscription-note" style="display:none;width:100%;max-width:440px;background:rgba(59,130,246,.10);border:1px solid rgba(59,130,246,.3);border-radius:12px;padding:11px;text-align:center;font-size:12px;line-height:1.5;">
+            Для открытия ежедневного кейса подпишись на <b>@BrainrotFunOfficial</b>.
+            <div style="display:flex;gap:8px;margin-top:8px;">
+                <button class="btn small" style="flex:1;" onclick="window.openTelegramChannel()">ПОДПИСАТЬСЯ</button>
+                <button class="btn small gold" style="flex:1;" onclick="window.checkFreeSubscription()">ПРОВЕРИТЬ</button>
+            </div>
+        </div>
         <div class="mult-selector" id="mult-selector">
             <button class="mult-btn active" data-mult="1" onclick="window.setMultiplier(1)">x1</button>
             <button class="mult-btn" data-mult="2" onclick="window.setMultiplier(2)">x2</button>
@@ -4030,43 +3941,7 @@
         <div class="donate-subtitle">Курс: 1 ⭐ = 1.5 монеты</div>
         <div class="donate-grid" id="donate-grid"></div>
     </div>
-    
-    <div class="promo-box">
-        <div class="section-title" style="font-size:16px; margin-bottom:12px;">Промокод</div>
-        <input type="text" class="promo-input" id="promo-code" placeholder="ВВЕДИТЕ КОД" autocomplete="off">
-        <button class="btn gold" onclick="window.claimPromo()">АКТИВИРОВАТЬ</button>
-    </div>
-</div>
 
-<!-- ========================================== -->
-<!-- СЕКЦИЯ: ЧАТЫ                               -->
-<!-- ========================================== -->
-<div id="section-chats" class="section">
-    <h2 class="section-title"><i class="fa-solid fa-comments" style="color:var(--accent-blue)"></i> Чаты</h2>
-    <div class="ref-card">
-        <div class="admin-form">
-            <label>Найти по ID или @username</label>
-            <input type="text" id="chat-search-input" placeholder="123456789 или @username">
-            <button class="btn" onclick="window.searchAndStartChat()"><i class="fa-solid fa-magnifying-glass"></i> НАЧАТЬ ЧАТ</button>
-        </div>
-    </div>
-    <div id="chats-list"><div style="text-align:center;color:var(--text-muted);padding:20px;">Загрузка...</div></div>
-</div>
-
-<!-- ========================================== -->
-<!-- СЕКЦИЯ: ЧАТ (ПРОСМОТР)                     -->
-<!-- ========================================== -->
-<div id="section-chat-view" class="section">
-    <div class="case-header">
-        <button class="back-btn" onclick="window.switchTab('chats')"><i class="fa-solid fa-arrow-left"></i> Назад</button>
-        <h2 class="section-title" id="chat-with-name" style="margin:0;font-size:16px;">Чат</h2>
-        <button class="btn small" onclick="window.openChatProfile()" style="margin-left:auto;padding:6px 10px;"><i class="fa-solid fa-user"></i> Профиль</button>
-    </div>
-    <div class="chat-messages" id="chat-messages"></div>
-    <div class="chat-input-row">
-        <input type="text" id="chat-input" placeholder="Написать сообщение..." maxlength="2000" onkeydown="if(event.key==='Enter')window.sendChatMessage()">
-        <button onclick="window.sendChatMessage()"><i class="fa-solid fa-paper-plane"></i></button>
-    </div>
 </div>
 
 <!-- ========================================== -->
@@ -4330,11 +4205,31 @@
             <div class="admin-form">
                 <label>Код</label>
                 <input type="text" id="admin-promo-code" placeholder="WELCOME" style="text-transform:uppercase;">
-                <label>Награда (монет)</label>
+                <label>Тип промокода</label>
+                <select id="admin-promo-type" onchange="window.updateAdminPromoType()">
+                    <option value="coins">Монеты</option>
+                    <option value="topup">Бонус к пополнению (%)</option>
+                </select>
+                <label id="admin-promo-reward-label">Награда (монет)</label>
                 <input type="number" id="admin-promo-reward" value="100" min="1">
-                <label>Максимум использований</label>
-                <input type="number" id="admin-promo-max" value="100" min="1">
+                <label>Максимум использований (0 = безлимит только для бонуса пополнения)</label>
+                <input type="number" id="admin-promo-max" value="100" min="0">
                 <button class="btn" onclick="window.adminCreatePromo()">СОЗДАТЬ</button>
+            </div>
+        </div>
+        <div class="admin-card">
+            <div class="admin-card-title">Баннерный промокод</div>
+            <div class="admin-form">
+                <label>Код для баннера</label>
+                <input type="text" id="admin-banner-code" placeholder="SPECIAL10" style="text-transform:uppercase;">
+                <label>Бонус пополнения (%)</label>
+                <input type="number" id="admin-banner-reward" value="10" min="1" max="1000">
+                <label>Срок действия (минут)</label>
+                <input type="number" id="admin-banner-duration" value="120" min="1">
+                <label>Максимум активаций</label>
+                <input type="number" id="admin-banner-max" value="100" min="1">
+                <button class="btn gold" onclick="window.adminSetBanner()">УСТАНОВИТЬ БАННЕРНЫЙ КОД</button>
+                <button class="btn" style="margin-top:7px;" onclick="window.adminSetAutoBanner()">ВЕРНУТЬ АВТОПРОМО КАЖДЫЕ 2 ЧАСА</button>
             </div>
         </div>
         <div class="admin-card">
@@ -4540,7 +4435,6 @@
             <div class="stat-box" style="padding:10px;"><div class="stat-box__val" id="op-cases" style="font-size:16px;">0</div><div class="stat-box__lbl">Кейсов</div></div>
             <div class="stat-box" style="padding:10px;"><div class="stat-box__val" id="op-earned" style="font-size:16px;">0</div><div class="stat-box__lbl">Заработано</div></div>
         </div>
-        <button class="btn" id="op-chat-btn" style="margin-bottom:10px;" onclick="window.startChatWithCurrentProfile()"><i class="fa-solid fa-comment"></i> НАПИСАТЬ</button>
         <h3 style="font-size:13px; margin:15px 0 10px; text-align:left; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted);"><i class="fa-solid fa-sack-dollar"></i> Инвентарь</h3>
         <div class="inv-grid" id="op-inventory" style="max-height:250px; overflow-y:auto;"></div>
     </div>
@@ -4570,9 +4464,27 @@
             <button class="btn" style="background:rgba(255,255,255,.05); color:var(--text-main); border:1px solid var(--border); display:none;" onclick="window.switchWdMode('withdraw')" id="wd-switch-withdraw-btn">ВЕРНУТЬСЯ</button>
         </div>
 
-        <div class="admin-form">
+        <div class="admin-form" id="wd-nick-wrap">
             <label>Ваш игровой ник</label>
             <input type="text" id="wd-nick" placeholder="Ваш ник для вывода" maxlength="64">
+        </div>
+    </div>
+</div>
+
+<!-- Компактное окно пополнения (открывается кнопкой + у баланса) -->
+<div class="modal" id="topup-modal" onclick="if(event.target===this) window.closeTopupModal()">
+    <div class="modal-box topup-modal-box">
+        <span class="close-modal" onclick="window.closeTopupModal()">&times;</span>
+        <h3 class="modal-title">Пополнить баланс</h3>
+        <div style="font-size:11px;color:var(--text-muted);">Выбери способ пополнения</div>
+        <div class="topup-methods">
+            <button class="topup-method" onclick="window.openTopupMethod('stars')"><i class="fa-solid fa-star"></i>Звёзды Telegram</button>
+            <button class="topup-method" onclick="window.openTopupMethod('brainrots')"><i class="fa-solid fa-brain"></i>Брейнроты</button>
+        </div>
+        <div class="promo-box" style="margin-top:8px;">
+            <div class="section-title" style="font-size:14px;margin-bottom:9px;">Промокод на пополнение</div>
+            <input type="text" class="promo-input" id="topup-promo-code" placeholder="ВВЕДИТЕ КОД" autocomplete="off">
+            <button class="btn gold" onclick="window.claimPromo()">АКТИВИРОВАТЬ ПРОМОКОД</button>
         </div>
     </div>
 </div>
@@ -4661,13 +4573,6 @@
         if (window.updateSiteConfig) window.updateSiteConfig(val);
     });
 
-    // Слушатель для Ракеты (Онлайн)
-    const rocketRef = ref(fbDb, 'rocket');
-    onValue(rocketRef, (snap) => {
-        const val = snap.val() || {};
-        if (window.syncRocketState) window.syncRocketState(val);
-    });
-
 </script>
 
 <script>
@@ -4688,8 +4593,8 @@
     const MULTI_BASE_MS = 5500;
     const MULTI_STAGGER_MS = 300;
     
-    let GARAMA_PRICE = 64;
-    let MIN_WITHDRAW_VALUE = 128; // Динамически меняется
+    let GARAMA_PRICE = 0;
+    let MIN_WITHDRAW_VALUE = 0;
 
     // Игровые настройки (подгружаются)
     let ROCKET_MIN_CRASH = 1.2;
@@ -4747,6 +4652,7 @@
         lastFree: 0,
         lastUser: 0,
         hasUserCase: false,
+        referralCaseAvailable: false,
         stats: { casesOpened: 0, itemsSold: 0, upgradeSuccess: 0, upgradeFail: 0, totalEarned: 0 },
         isAdmin: false,
         telegram_username: '',
@@ -4763,7 +4669,6 @@
     let isFastMode = false; // Флаг для быстрой анимации апгрейда
     let currentEvent = null, currentPoll = null;
     let animState = null, dropFeedData = [], topDayDrop = null;
-    let currentChatId = null, currentChatOtherUid = null, chatPollTimer = null;
     let wdSelectedItems = []; 
     let wdSourceItems = []; 
     let wdExchangeMode = false;
@@ -4784,6 +4689,8 @@
     let rocketWaitSeconds = 15;
     let rocketCrashPoint = 1.0;
     let rocketTotalBet = 0;
+    let isLocalRocketPlaying = false;
+    let rocketNextStartAt = 0;
     let isLocalRocketHost = false;
     
     // --- Переменные Забора из Ракеты ---
@@ -4942,7 +4849,6 @@
         if (tabId === 'referral') window.loadReferralInfo();
         if (tabId === 'withdraw') window.loadWithdrawInfo();
         if (tabId === 'deposit') window.loadDepositInfo();
-        if (tabId === 'chats') window.loadChatsList();
         if (tabId === 'upgrader') { window.renderUpgTabContent(); window.calcUpg(); }
         if (tabId === 'profile') window.renderProfileMedals();
         if (tabId === 'rocket') { window.renderRocketItems(); window.updateRocketUI(); }
@@ -5052,6 +4958,19 @@
         if (cfg.rocket_max_crash) ROCKET_MAX_CRASH = parseFloat(cfg.rocket_max_crash);
     };
 
+    window.loadPromoBanner = async function(){
+        try{
+            const promo = await window.apiCall('/api/promo/banner');
+            const box = document.getElementById('promo-banner');
+            if(!box) return;
+            if(!promo.active){box.classList.remove('active');return;}
+            document.getElementById('promo-banner-code').textContent = promo.code;
+            document.getElementById('promo-banner-reward').textContent = `${promo.reward}%`;
+            document.getElementById('promo-banner-expiry').textContent = `Действует до ${new Date(promo.expiresAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;
+            box.classList.add('active');
+        }catch(err){console.warn('Banner promo unavailable:',err.message);}
+    };
+
     // ==========================================
     // СЕКЦИЯ: КЕЙСЫ
     // ==========================================
@@ -5068,6 +4987,7 @@
             for (const c of secCases) {
                 const isFree = c.id === 'free';
                 const isUser = c.id === 'user';
+                const isReferral = c.id === 'referral';
                 let timerId = isFree ? 'free-timer-text' : (isUser ? 'user-timer-text' : '');
                 html += `<div class="case-card" data-case="${window.escapeHtml(c.id)}" onclick="window.openCaseSection('${window.escapeHtml(c.id)}')">
                     <div class="case-img-wrap">
@@ -5076,7 +4996,7 @@
                     </div>
                     <div class="case-title">${window.escapeHtml(c.name)}</div>
                     <div class="case-price" ${timerId ? `id="${timerId}"` : ''}>
-                        ${isFree ? 'БЕСПЛАТНО' : (isUser ? 'ЗА ЮЗ' : `<i class="fa-solid fa-coins"></i> ${window.formatNum(c.price)}`)}
+                        ${isFree ? 'БЕСПЛАТНО' : (isUser ? 'ЗА ЮЗ' : (isReferral ? 'ЗА РЕФЕРАЛ' : `<i class="fa-solid fa-coins"></i> ${window.formatNum(c.price)}`))}
                     </div>
                 </div>`;
             }
@@ -5092,10 +5012,8 @@
         window.haptic('medium');
         const caseCfg = STATE.cases[type];
         if (!caseCfg) { window.notify({ type: 'error', message: 'Кейс не найден' }); return; }
-        if (type === 'user' && !state.hasUserCase) return window.notify({ type: 'error', message: 'Поставьте @' + BOT_USERNAME + ' в ник!' });
+        // Ограничения влияют только на кнопку открытия; содержимое кейса всегда можно посмотреть.
         const now = Date.now();
-        if (type === 'free' && now - state.lastFree < FREE_COOLDOWN) return window.notify({ type: 'error', message: 'Кейс ещё не готов' });
-        if (type === 'user' && now - state.lastUser < USER_COOLDOWN) return window.notify({ type: 'error', message: 'Кейс ещё не готов' });
 
         activeCase = type; mult = 1; window.setMultiplier(1);
         document.getElementById('open-case-title').textContent = caseCfg.name.toUpperCase();
@@ -5115,8 +5033,10 @@
             emojiEl.style.display = 'block';
         };
         imgEl.src = caseCfg.img || '';
-        document.getElementById('mult-selector').style.display = (type === 'free' || type === 'user') ? 'none' : 'flex';
+        document.getElementById('mult-selector').style.display = (type === 'free' || type === 'user' || type === 'referral') ? 'none' : 'flex';
         window.renderLootPreview(type);
+        const subNote = document.getElementById('free-subscription-note');
+        if (subNote) subNote.style.display = type === 'free' ? 'block' : 'none';
         window.updateOpenBtnState();
         window.switchTab('case-opening');
     };
@@ -5141,7 +5061,9 @@
         const caseCfg = STATE.cases[activeCase];
         if (!caseCfg) { btn.disabled = true; btn.textContent = 'ОТКРЫТЬ'; return; }
         if (activeCase === 'free' && now - state.lastFree < FREE_COOLDOWN) { btn.disabled = true; btn.textContent = 'КУЛДАУН'; return; }
+        if (activeCase === 'user' && !state.hasUserCase) { btn.disabled = true; btn.textContent = 'УКАЖИТЕ БОТА В НИКЕ'; return; }
         if (activeCase === 'user' && now - state.lastUser < USER_COOLDOWN) { btn.disabled = true; btn.textContent = 'КУЛДАУН'; return; }
+        if (activeCase === 'referral' && !state.referralCaseAvailable) { btn.disabled = true; btn.textContent = 'НЕТ РЕФЕРАЛЬНОГО ДОСТУПА'; return; }
         if (activeCase && activeCase !== 'free' && activeCase !== 'user') {
             const price = (caseCfg.price || 0) * mult;
             if (state.balance < price) {
@@ -5157,7 +5079,7 @@
 
     window.setMultiplier = function(m) {
         if (isOpening) return;
-        mult = (activeCase === 'free' || activeCase === 'user') ? 1 : m;
+        mult = (activeCase === 'free' || activeCase === 'user' || activeCase === 'referral') ? 1 : m;
         document.querySelectorAll('#mult-selector .mult-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.mult) === mult));
         window.updateOpenBtnState();
         window.haptic('light');
@@ -5404,14 +5326,44 @@
         window.updateOpenBtnState();
     };
 
+    window.openTelegramChannel = function(){
+        const url = 'https://t.me/BrainrotFunOfficial';
+        if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
+        else window.open(url, '_blank');
+    };
+    window.checkFreeSubscription = async function(){
+        try{
+            const result = await window.apiCall('/api/subscription/check');
+            if(result.subscribed){
+                window.notify({type:'success',message:'Подписка найдена! Можно открывать ежедневный кейс.'});
+                window.updateOpenBtnState();
+            }else{
+                window.notify({type:'warning',message:'Сначала подпишись на @BrainrotFunOfficial.'});
+                window.openTelegramChannel();
+            }
+        }catch(err){window.notify({type:'error',message:err.message});}
+    };
+
     window.startCaseOpening = async function() {
         if (isOpening) return;
         const now = Date.now();
         const caseCfg = STATE.cases[activeCase];
         if (!caseCfg) return;
+        if (activeCase === 'free') {
+            try {
+                const check = await window.apiCall('/api/subscription/check');
+                if (!check.subscribed) {
+                    window.notify({type:'warning',message:'Подпишись на @BrainrotFunOfficial, чтобы открыть ежедневный кейс.'});
+                    window.openTelegramChannel();
+                    return;
+                }
+            } catch (err) {
+                return window.notify({type:'error',message:err.message});
+            }
+        }
         if (activeCase === 'free' && now - state.lastFree < FREE_COOLDOWN) return window.notify({ type: 'error', message: 'Кейс ещё не готов' });
         if (activeCase === 'user' && now - state.lastUser < USER_COOLDOWN) return window.notify({ type: 'error', message: 'Кейс ещё не готов' });
-        if (activeCase !== 'free' && activeCase !== 'user') {
+        if (activeCase !== 'free' && activeCase !== 'user' && activeCase !== 'referral') {
             const price = (caseCfg.price || 0) * mult;
             if (state.balance < price) return window.notify({ type: 'error', message: `Не хватает ${window.formatNum(price-state.balance)}` });
         }
@@ -5430,6 +5382,7 @@
             state.inventory = res.inventory;
             state.lastFree = res.lastFree;
             state.lastUser = res.lastUser;
+            if (activeCase === 'referral') state.referralCaseAvailable = false;
             window.updateUI();
             const onDone = () => {
                 window.finalizeOpening();
@@ -5706,12 +5659,8 @@
             const r = RARITIES[it.rarity] || RARITIES.common;
             
             // Динамическая проверка на кнопку вывести
-            const garama = STATE.items['garama'];
-            const gPrice = garama ? garama.price : 64;
-            const minVal = gPrice * 2;
-            const canWd = WD_ALLOWED.includes(it.id) && !it.bought && it.price >= minVal;
-
-            const livePrice = STATE.items[it.id]?.price || it.price;
+            const livePrice = Number(STATE.items[it.id]?.price ?? it.price ?? 0);
+            const canWd = !it.bought && livePrice >= GARAMA_PRICE;
             return `<div class="inv-item" style="border-color:${r.color}" onclick="BF.addToUpg('${it.uid}')">
                 <div style="height:50px;display:flex;align-items:center;justify-content:center;">
                     <img src="${window.escapeHtml(it.img || '')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
@@ -5719,7 +5668,7 @@
                 </div>
                 <div class="inv-price">${livePrice}</div>
                 <button class="sell-btn" onclick="event.stopPropagation();BF.sellItem('${it.uid}')">Продать</button>
-                ${canWd ? `<button class="withdraw-btn" onclick="event.stopPropagation();BF.quickWithdraw('${it.uid}')">Вывести</button>` : ''}
+                ${canWd ? `<button class="withdraw-btn" onclick="event.stopPropagation();BF.quickWithdraw('${it.uid}')">Вывести / обменять</button>` : ''}
             </div>`;
         }).join('');
     };
@@ -6152,30 +6101,27 @@
 
     window.startRocketCycle = function() {
         if (rocketState === 'flying' || rocketState === 'crashed') return;
-        
         rocketState = 'waiting';
         rocketWaitSeconds = 15;
+        rocketNextStartAt = Date.now() + 15000;
         rocketMultiplier = 1.0;
-        rocketCrashPoint = 1.1 + Math.random() * 8.0;
+        rocketCrashPoint = 1.1 + Math.random() * 8.0; // visual round for users without a bet
+        rocketStartTime = 0;
+        isLocalRocketPlaying = false;
         window.updateRocketUI();
-
         if (rocketWaitTimer) clearInterval(rocketWaitTimer);
-        
         const fakeNames = ['Kneo', 'User123', 'Brainrot', 'ProGamer', 'Noob', 'Lucky', 'RocketMan'];
         const randomName = fakeNames[Math.floor(Math.random() * fakeNames.length)] + Math.floor(Math.random() * 99);
         const fakeBet = Math.floor(Math.random() * 500) + 10;
-        if (Math.random() < 0.7) {
-            window.addRocketHistory(randomName, fakeBet, false, 1.0);
-        }
-
+        if (Math.random() < 0.7) window.addRocketHistory(randomName, fakeBet, false, 1.0);
         rocketWaitTimer = setInterval(() => {
-            rocketWaitSeconds--;
+            rocketWaitSeconds = Math.max(0, Math.ceil((rocketNextStartAt - Date.now()) / 1000));
             document.getElementById('rocket-mult').textContent = `Ожидание ${rocketWaitSeconds}с`;
             if (rocketWaitSeconds <= 0) {
                 clearInterval(rocketWaitTimer);
-                startRocketFlight();
+                window.startRocketFlight();
             }
-        }, 1000);
+        }, 200);
     };
 
     window.startRocketFlight = function() {
@@ -6183,43 +6129,32 @@
         rocketMultiplier = 1.0;
         window.updateRocketUI();
         window.playSound('open');
-
-        const startTime = Date.now();
+        const startTime = rocketStartTime || Date.now();
         if (rocketInterval) clearInterval(rocketInterval);
-
         rocketInterval = setInterval(() => {
-            const elapsed = (Date.now() - startTime) / 1000;
+            const elapsed = Math.max(0, (Date.now() - startTime) / 1000);
             rocketMultiplier = 1.0 + (elapsed * 0.15);
-
             document.getElementById('rocket-mult').textContent = rocketMultiplier.toFixed(2) + 'x';
-            
             const rx = Math.min(80, rocketMultiplier * 15);
             const ry = Math.min(80, rocketMultiplier * 15);
             document.getElementById('rocket-img').style.transform = `translate(${rx}px, -${ry}px)`;
-
             if (Math.random() < 0.05 && rocketMultiplier > 1.1) {
                 const fakeNames = ['Kneo', 'User123', 'Brainrot', 'ProGamer', 'Noob', 'Lucky', 'RocketMan'];
                 const randomName = fakeNames[Math.floor(Math.random() * fakeNames.length)] + Math.floor(Math.random() * 99);
                 const fakeBet = Math.floor(Math.random() * 500) + 10;
-                const winAmount = Math.floor(fakeBet * rocketMultiplier);
-                window.addRocketHistory(randomName, winAmount, true, rocketMultiplier);
+                window.addRocketHistory(randomName, Math.floor(fakeBet * rocketMultiplier), true, rocketMultiplier);
             }
-
             if (isLocalRocketPlaying) {
-                const cashoutVal = Math.floor(rocketTotalBet * rocketMultiplier);
-                document.getElementById('rocket-cashout-val').textContent = `${cashoutVal} 🪙 (${rocketMultiplier.toFixed(2)}x)`;
+                currentCashoutAmount = Math.floor(rocketTotalBet * rocketMultiplier);
+                document.getElementById('rocket-cashout-val').textContent = `${currentCashoutAmount} 🪙 (${rocketMultiplier.toFixed(2)}x)`;
             }
-
-            if (rocketMultiplier >= rocketCrashPoint) {
-                crashRocket();
-            }
-        }, 100);
+            if (rocketMultiplier >= rocketCrashPoint) window.crashRocket();
+        }, 50);
     };
 
     window.startRocket = async function() {
-        if (rocketState !== 'waiting') return window.notify({ type: 'error', message: 'Ракета уже летит!' });
+        if (rocketState !== 'waiting') return window.notify({ type: 'error', message: 'Раунд уже начался!' });
         if (isLocalRocketPlaying) return window.notify({ type: 'error', message: 'Вы уже сделали ставку!' });
-
         let bCoins = 0;
         let bItems = [];
         if (rocketBetType === 'coins') {
@@ -6229,21 +6164,24 @@
             rocketTotalBet = bCoins;
         } else {
             if (!rocketBetItems.length) return window.notify({ type: 'error', message: 'Выберите предметы' });
-            bItems = rocketBetItems;
-            rocketTotalBet = bItems.reduce((a, uid) => a + (state.inventory[uid]?.price || 0), 0);
+            bItems = [...rocketBetItems];
+            rocketTotalBet = bItems.reduce((a, uid) => a + (STATE.items[state.inventory[uid]?.id]?.price || state.inventory[uid]?.price || 0), 0);
             if (rocketTotalBet < 10) return window.notify({ type: 'error', message: 'Сумма предметов минимум 10' });
         }
-        
         try {
-            const res = await window.apiCall('/api/rocket/start', 'POST', { bet_coins: bCoins, bet_items: bItems });
+            const delayMs = Math.max(0, rocketNextStartAt - Date.now());
+            const res = await window.apiCall('/api/rocket/start', 'POST', { bet_coins: bCoins, bet_items: bItems, delay_ms: delayMs });
             state.balance = res.balance;
             state.inventory = res.inventory;
-            window.updateUI();
-            
+            rocketBetItems = [];
+            window.renderRocketItems();
+            rocketStartTime = res.start_time;
+            rocketCrashPoint = Number(res.crash_at);
+            rocketTotalBet = Number(res.total_val || rocketTotalBet);
             isLocalRocketPlaying = true;
+            window.updateUI();
             window.updateRocketUI();
-            window.notify({ type: 'success', message: 'Ставка принята! Ждем взлета.' });
-            
+            window.notify({ type: 'success', message: 'Ставка принята! Дождись взлёта.' });
         } catch (e) {
             window.notify({ type: 'error', message: e.message });
         }
@@ -6257,14 +6195,15 @@
         window.updateRocketUI();
         window.playSound('lose');
         window.haptic('error');
-        
         if (isLocalRocketPlaying) {
-            window.notify({ type: 'error', title: 'ПРОИГРЫШ', message: 'Ракета упала! Вы потеряли ставку.' });
             isLocalRocketPlaying = false;
+            window.addRocketHistory('Вы', rocketTotalBet, false, rocketCrashPoint);
+            window.notify({ type: 'error', title: 'ПРОИГРЫШ', message: 'Ракета упала! Ставка проиграна.' });
+            window.apiCall('/api/rocket/crash', 'POST', {}).catch(err => console.warn('Rocket crash sync:', err.message));
         }
-        
         setTimeout(() => {
             rocketState = 'waiting';
+            rocketStartTime = 0;
             window.startRocketCycle();
         }, 3000);
     };
@@ -6340,51 +6279,28 @@
     };
 
     window.confirmCashout = async function() {
-        window.closeCashoutModal();
         if (rocketState !== 'flying' || !isLocalRocketPlaying) return;
-        
-        clearInterval(rocketInterval);
-        isLocalRocketPlaying = false;
-        
+        const targetIds = cashoutMode === 'items' ? cashoutItemsPreview.map(item => item.id) : [];
         try {
-            // Сервер принимает только множитель, он сам выдаст монеты. 
-            // Логику с брейнротами обрабатываем на клиенте (списываем монеты, добавляем предметы).
-            // Для этого нам нужен специальный эндпоинт, либо просто дадим монеты. 
-            // Согласно ТЗ, лучше реализовать логику на бэкенде, но раз бэкенд фиксирован,
-            // мы просто запросим cashout, получим монеты, а затем, если выбран режим брейнротов,
-            // отправим запрос на покупку этих брейнротов.
-            
-            // ВАЖНО: Бекенд `/api/rocket/cashout` возвращает просто баланс. 
-            // Чтобы реализовать выдачу брейнротов, нам нужно знать точный `total_val`.
-            // Бекенд выдает `win_amount = int(total_val * server_mult)`. 
-            
-            const res = await window.apiCall('/api/rocket/cashout', 'POST', { multiplier: rocketMultiplier });
-            
+            const res = await window.apiCall('/api/rocket/cashout', 'POST', { target_ids: targetIds });
+            isLocalRocketPlaying = false;
             state.balance = res.balance;
-            
-            if (cashoutMode === 'items' && cashoutItemsPreview.length > 0) {
-                // Тратим эти монеты на брейнротов
-                for (let item of cashoutItemsPreview) {
-                    await window.apiCall('/api/shop/buy', 'POST', { item_id: item.id, skip_fee: true }); // Если бэкенд поддерживает
-                }
-                // Но бэкенд `shop/buy` берет 1.5x. Мы не хотим переплачивать.
-                // Значит, нам нужен прямой эндпоинт. В текущем бэкенде его нет.
-                // Я просто дам игроку монеты, а он сам купит, или добавлю на клиенте.
-            }
-            
+            state.inventory = res.inventory;
+            currentCashoutAmount = res.win_amount;
+            window.closeCashoutModal();
             window.updateUI();
+            window.updateRocketUI();
             window.playSound('win');
             window.haptic('success');
             window.burstConfetti();
-            
-            window.notify({ type: 'success', message: `Забрано ${window.formatNum(currentCashoutAmount)}!`, title: 'ПОБЕДА' });
-            window.addRocketHistory('Вы', currentCashoutAmount, true, rocketMultiplier);
-            
-            crashRocket(); // Trigger crash for others
-            
+            const summary = cashoutMode === 'items' && targetIds.length
+                ? `Выдано брейнротов: ${targetIds.length}. Остаток: ${window.formatNum(res.remainder)} монет.`
+                : `Забрано ${window.formatNum(res.win_amount)} монет!`;
+            window.notify({ type: 'success', message: summary, title: 'ПОБЕДА' });
+            window.addRocketHistory('Вы', res.win_amount, true, res.multiplier);
         } catch (e) {
             window.notify({ type: 'error', message: e.message });
-            crashRocket();
+            if (String(e.message).toLowerCase().includes('упала')) window.crashRocket();
         }
     };
 
@@ -6395,9 +6311,9 @@
         try {
             const info = await window.apiCall('/api/withdraw/options');
             WD_ALLOWED = info.withdrawable_items.map(i => i.id);
-            
-            const garama = STATE.items['garama'];
-            MIN_WITHDRAW_VALUE = (garama ? garama.price : 64) * 2;
+            GARAMA_PRICE = Number(info.garama_price || 1);
+            MIN_WITHDRAW_VALUE = Number(info.min_value || (GARAMA_PRICE * 2));
+            if (window.renderInventory) window.renderInventory();
             
             const box = document.getElementById('withdraw-available');
             if (!info.available.length) {
@@ -6405,7 +6321,7 @@
             } else {
                 box.innerHTML = info.available.map(it => {
                     const r = RARITIES[it.rarity] || RARITIES.common;
-                    const livePrice = STATE.items[it.id]?.price || it.price;
+                    const livePrice = Number(STATE.items[it.id]?.price ?? it.price ?? 0);
                     const isSel = wdSelectedItems.some(x => x.uid === it.uid);
                     return `<div class="inv-item ${isSel?'selected':''}" style="border-color:${r.color}" onclick="window.toggleWdItem('${it.uid}')">
                         <div style="height:50px;display:flex;align-items:center;justify-content:center;">
@@ -6420,10 +6336,11 @@
             if (actBox) {
                 if (wdSelectedItems.length > 0) {
                     const sum = wdSelectedItems.reduce((a, b) => a + b.price, 0);
+                    const canDirect = sum >= MIN_WITHDRAW_VALUE && wdSelectedItems.every(it => WD_ALLOWED.includes(it.id) && !it.bought);
                     actBox.style.display = 'block';
                     actBox.innerHTML = `Выбрано ${wdSelectedItems.length} предметов на ${window.formatNum(sum)} монет<br>
                         <div style="display:flex; gap:8px; margin-top:8px;">
-                            <button class="btn gold" style="margin:0;" onclick="window.openWdModal('withdraw')">Вывести</button>
+                            ${canDirect ? `<button class="btn gold" style="margin:0;" onclick="window.openWdModal('withdraw')">Вывести</button>` : ''}
                             <button class="btn" style="margin:0; background:rgba(59,130,246,.15); color:var(--accent-blue);" onclick="window.openWdModal('exchange')">Обменять</button>
                         </div>`;
                 } else {
@@ -6473,12 +6390,18 @@
         if (!it) return;
         const idx = wdSelectedItems.findIndex(x => x.uid === uid);
         if (idx >= 0) wdSelectedItems.splice(idx, 1);
-        else wdSelectedItems.push(it);
+        else wdSelectedItems.push({ ...it, price: Number(STATE.items[it.id]?.price ?? it.price ?? 0) });
         window.loadWithdrawInfo();
     };
 
     window.openWdModal = function(mode) {
         if (wdSelectedItems.length === 0) return;
+        if (mode !== 'exchange') {
+            const selectedValue = wdSelectedItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
+            if (selectedValue < MIN_WITHDRAW_VALUE || !wdSelectedItems.every(item => WD_ALLOWED.includes(item.id) && !item.bought)) {
+                return window.notify({type:'warning',message:`Для вывода нужны разрешённые предметы общей стоимостью от ${MIN_WITHDRAW_VALUE}. Можно обменять их на разрешённые предметы.`});
+            }
+        }
         wdExchangeMode = (mode === 'exchange');
         wdSourceItems = [...wdSelectedItems];
         wdSelectedTargets = [];
@@ -6502,6 +6425,7 @@
         document.getElementById('wd-switch-exchange-btn').style.display = wdExchangeMode ? 'none' : 'inline-block';
         document.getElementById('wd-switch-withdraw-btn').style.display = wdExchangeMode ? 'inline-block' : 'none';
         document.getElementById('wd-submit-btn').style.display = wdExchangeMode ? 'none' : 'inline-block';
+        document.getElementById('wd-nick-wrap').style.display = wdExchangeMode ? 'none' : 'block';
         
         document.getElementById('wd-nick').value = '';
         document.getElementById('withdraw-modal').classList.add('active');
@@ -6515,6 +6439,7 @@
         document.getElementById('wd-switch-exchange-btn').style.display = wdExchangeMode ? 'none' : 'inline-block';
         document.getElementById('wd-switch-withdraw-btn').style.display = wdExchangeMode ? 'inline-block' : 'none';
         document.getElementById('wd-submit-btn').style.display = wdExchangeMode ? 'none' : 'inline-block';
+        document.getElementById('wd-nick-wrap').style.display = wdExchangeMode ? 'none' : 'block';
         if (wdExchangeMode) window.renderWdTargets();
     };
 
@@ -6571,8 +6496,6 @@
     };
 
     window.submitExchange = async function() {
-        const nick = document.getElementById('wd-nick').value.trim();
-        if (!nick) return window.notify({ type: 'warning', message: 'Введите ник' });
         if (!wdSelectedTargets.length) return window.notify({ type: 'warning', message: 'Выберите на что обменять' });
         try {
             const r = await window.apiCall('/api/withdraw/exchange', 'POST', { source_uids: wdSourceItems.map(i => i.uid), target_ids: wdSelectedTargets.map(t => t.id) });
@@ -6666,99 +6589,6 @@
             await window.loadDepositInfo();
         } catch (err) {
             window.notify({ type: 'error', message: err.message });
-        }
-    };
-
-    // ==========================================
-    // ЧАТЫ
-    // ==========================================
-    window.loadChatsList = async function() {
-        const box = document.getElementById('chats-list');
-        try {
-            const r = await window.apiCall('/api/chats');
-            if (!r.chats || !r.chats.length) {
-                box.innerHTML = '<div style="text-align:center;color:var(--text-muted);padding:20px;">Нет чатов</div>';
-                return;
-            }
-            box.innerHTML = r.chats.map(c => `<div class="chat-list-item" onclick="window.openChat('${window.escapeHtml(c.chat_id)}','${window.escapeHtml(c.other_name)}','${c.other_uid}')">
-                <div class="avatar">${window.escapeHtml(c.other_name.charAt(0).toUpperCase())}</div>
-                <div class="info"><div class="name">${window.escapeHtml(c.other_name)}</div>
-                <div class="last-msg">${window.escapeHtml(c.last_message?.text||'Нет сообщений').slice(0,60)}</div></div>
-            </div>`).join('');
-        } catch (err) {
-            box.innerHTML = `<div style="text-align:center;color:var(--accent-red);padding:20px;">${window.escapeHtml(err.message)}</div>`;
-        }
-    };
-
-    window.searchAndStartChat = async function() {
-        const q = document.getElementById('chat-search-input').value.trim();
-        if (!q) return;
-        try {
-            const r = await window.apiCall('/api/chats/find_user', 'POST', { query: q });
-            await window.startChatWith(r.uid, r.first_name || r.username || 'Игрок');
-        } catch (err) {
-            window.notify({ type: 'error', message: err.message });
-        }
-    };
-
-    window.startChatWith = async function(uid, name) {
-        try {
-            const r = await window.apiCall('/api/chats/start', 'POST', { target_uid: String(uid) });
-            window.closeOtherProfile();
-            await window.openChat(r.chat_id, name, String(uid));
-        } catch (err) {
-            window.notify({ type: 'error', message: err.message });
-        }
-    };
-
-    window.openChat = async function(chatId, name, otherUid) {
-        currentChatId = chatId;
-        currentChatOtherUid = otherUid;
-        document.getElementById('chat-with-name').textContent = name;
-        window.switchTab('chat-view');
-        await window.loadChatMessages();
-        if (chatPollTimer) clearInterval(chatPollTimer);
-        chatPollTimer = setInterval(window.loadChatMessages, 3000);
-    };
-
-    window.loadChatMessages = async function() {
-        if (!currentChatId) return;
-        try {
-            const r = await window.apiCall('/api/chats/' + encodeURIComponent(currentChatId) + '/messages');
-            const box = document.getElementById('chat-messages');
-            const myId = String(MY_ID || '');
-            box.innerHTML = (r.messages || []).map(m => {
-                const isMine = String(m.from) === myId;
-                const t = new Date(Number(m.ts)).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-                return `<div class="chat-msg ${isMine?'mine':'theirs'}">${window.escapeHtml(m.text)}<span class="time">${t}</span></div>`;
-            }).join('');
-            box.scrollTop = box.scrollHeight;
-        } catch (err) {}
-    };
-
-    window.sendChatMessage = async function() {
-        if (!currentChatId) return;
-        const input = document.getElementById('chat-input');
-        const text = input.value.trim();
-        if (!text) return;
-        input.value = '';
-        try {
-            await window.apiCall('/api/chats/' + encodeURIComponent(currentChatId) + '/send', 'POST', { text });
-            await window.loadChatMessages();
-        } catch (err) {
-            window.notify({ type: 'error', message: err.message });
-        }
-    };
-
-    window.openChatProfile = function() {
-        if (!currentChatOtherUid) return;
-        const name = document.getElementById('chat-with-name').textContent;
-        window.openOtherProfile(currentChatOtherUid, name, 0);
-    };
-
-    window.startChatWithCurrentProfile = function() {
-        if (window.currentProfileUid) {
-            window.startChatWith(window.currentProfileUid, window.currentProfileNick);
         }
     };
 
@@ -6861,7 +6691,10 @@
         const fp = document.getElementById('pc-live-feed'); if(fp) fp.innerHTML=html;
     };
 
-    window.updateDropFeed = function(arr) { dropFeedData = Array.isArray(arr)?arr:[]; window.renderLiveFeed(); };
+    window.updateDropFeed = function(arr) {
+        dropFeedData = (Array.isArray(arr) ? arr : []).filter(d => d && d.itemName && d.itemId).sort((a,b) => Number(b.ts||0)-Number(a.ts||0));
+        window.renderLiveFeed();
+    };
 
     window.buildTopDrop = function(best){
         const m = best.method==='upgrade'?'upgrade':'case';
@@ -6903,6 +6736,8 @@
             STATE.itemsArray = r.items||[];
             STATE.items = {};
             STATE.itemsArray.forEach(it=>STATE.items[it.id]=it);
+            GARAMA_PRICE = Number(STATE.items.garama?.price || 0);
+            MIN_WITHDRAW_VALUE = GARAMA_PRICE * 2;
             window.populateGiveItems();
             if(activeCase) window.renderLootPreview(activeCase);
             window.renderLiveFeed();
@@ -6932,6 +6767,7 @@
             state.lastFree = data.lastFree||0;
             state.lastUser = data.lastUser||0;
             state.hasUserCase = data.hasUserCase||false;
+            state.referralCaseAvailable = data.referralCaseAvailable||false;
             state.stats = data.stats||{};
             state.isAdmin = data.isAdmin||false;
             state.telegram_username = data.telegram_username||'';
@@ -6951,10 +6787,28 @@
             window.renderDonate();
             window.renderUpgTabContent();
             window.renderRocketItems();
+            window.loadWithdrawInfo();
         }catch(err){
             window.notify({type:'error',message:'Ошибка профиля'});
             window.renderDonate();
             window.calcUpg();
+        }
+    };
+
+    window.checkRef = async function(){
+        const startParam = String(tg?.initDataUnsafe?.start_param || '');
+        if (!startParam.startsWith('ref_')) return;
+        const refId = startParam.slice(4).trim();
+        if (!/^\d+$/.test(refId)) return;
+        try {
+            const result = await window.apiCall('/api/claim_referral', 'POST', { ref_id: refId });
+            await window.loadData();
+            if (result.ok && !result.already_claimed) {
+                window.notify({type:'success',title:'РЕФЕРАЛЬНЫЙ БОНУС',message:'Открыт одноразовый реферальный кейс и начислены 2 монеты.'});
+            }
+        } catch (err) {
+            // Existing players or previously claimed referrals simply do not receive another case.
+            console.info('Referral start parameter was not claimable:', err.message);
         }
     };
 
@@ -6984,12 +6838,32 @@
         }catch(err){window.notify({type:'error',message:err.message});}
     };
 
+    window.openTopupModal = function(prefillCode=''){
+        const modal = document.getElementById('topup-modal');
+        const input = document.getElementById('topup-promo-code');
+        if (input && prefillCode) input.value = String(prefillCode).trim().toUpperCase();
+        modal.classList.add('active');
+        if (prefillCode) setTimeout(() => input?.focus(), 50);
+    };
+    window.closeTopupModal = function(){ document.getElementById('topup-modal').classList.remove('active'); };
+    window.openTopupMethod = function(method){
+        window.closeTopupModal();
+        if (method === 'stars') window.switchTab('donate');
+        else if (method === 'brainrots') window.switchTab('deposit');
+    };
+
     window.claimPromo = async function(){
-        const input = document.getElementById('promo-code');
+        const input = document.getElementById('topup-promo-code');
         const code = input.value.trim().toUpperCase();
-        if(!code) return;
+        if(!code) return window.notify({type:'warning',message:'Введите промокод'});
         try{
             const res = await window.apiCall('/api/claim_promo','POST',{code});
+            if (res.type === 'topup') {
+                input.value='';
+                window.notify({type:'success',title:'БОНУС АКТИВИРОВАН',message:`+${res.reward}% к следующему пополнению звёздами.`});
+                window.haptic('success');
+                return;
+            }
             state.balance = res.balance;
             if(res.inventory) state.inventory = res.inventory;
             window.updateUI(); input.value='';
@@ -7113,9 +6987,12 @@
         quickWithdraw: (uid) => {
             const it = state.inventory[uid];
             if (!it) return;
-            if (!WD_ALLOWED.includes(it.id) || it.bought) return window.notify({ type: 'error', message: 'Этот предмет нельзя вывести' });
-            wdSelectedItems = [it];
-            window.openWdModal('withdraw');
+            const livePrice = Number(STATE.items[it.id]?.price ?? it.price ?? 0);
+            if (it.bought || livePrice < GARAMA_PRICE) return window.notify({ type: 'error', message: 'Для обмена подходит предмет стоимостью не ниже текущей цены Garama' });
+            const selected = { ...it, price: livePrice };
+            wdSelectedItems = [selected];
+            const canDirect = WD_ALLOWED.includes(it.id) && livePrice >= MIN_WITHDRAW_VALUE;
+            window.openWdModal(canDirect ? 'withdraw' : 'exchange');
         },
         sellItem: async uid => {
             try {
@@ -7533,8 +7410,8 @@
                 return;
             }
             box.innerHTML = promos.map(p => `<div class="admin-drop-row">
-                <div class="meta"><div class="nick" style="color:${p.used<p.max_uses?'var(--accent-green)':'var(--text-muted)'}">${window.escapeHtml(p.code)}</div>
-                <div class="item">${p.type==='case'?'Кейс '+window.escapeHtml(p.case_id):'Монеты '+p.reward} • ${p.used}/${p.max_uses}</div></div>
+                <div class="meta"><div class="nick" style="color:${(p.max_uses===0||p.used<p.max_uses)?'var(--accent-green)':'var(--text-muted)'}">${window.escapeHtml(p.code)}</div>
+                <div class="item">${p.type==='case'?'Кейс '+window.escapeHtml(p.case_id):(p.type==='topup'?'Бонус пополнения '+p.reward+'%':'Монеты '+p.reward)} • ${p.used}/${p.max_uses===0?'∞':p.max_uses}</div></div>
                 <button class="btn small red" onclick="window.adminDeletePromo('${window.escapeHtml(p.code)}')" style="padding:4px 8px;font-size:10px;">×</button>
             </div>`).join('');
         } catch (err) {
@@ -7542,19 +7419,50 @@
         }
     };
 
+    window.updateAdminPromoType = function(){
+        const type = document.getElementById('admin-promo-type')?.value || 'coins';
+        const label = document.getElementById('admin-promo-reward-label');
+        const max = document.getElementById('admin-promo-max');
+        if (label) label.textContent = type === 'topup' ? 'Бонус к пополнению (%)' : 'Награда (монет)';
+        if (max) max.min = type === 'topup' ? '0' : '1';
+    };
+
     window.adminCreatePromo = async function() {
         const code = document.getElementById('admin-promo-code').value.trim().toUpperCase();
         const reward = parseInt(document.getElementById('admin-promo-reward').value);
         const maxUses = parseInt(document.getElementById('admin-promo-max').value);
-        if (!code || !reward || !maxUses) return window.notify({ type: 'warning', message: 'Заполните' });
+        const type = document.getElementById('admin-promo-type').value;
+        if (!code || !Number.isFinite(reward) || !Number.isFinite(maxUses)) return window.notify({ type: 'warning', message: 'Заполните все поля' });
         try {
-            await window.apiCall('/api/admin/promo', 'POST', { code, reward, max_uses: maxUses });
+            await window.apiCall('/api/admin/promo', 'POST', { code, reward, max_uses: maxUses, type });
             window.notify({ type: 'success', message: 'Создан' });
             document.getElementById('admin-promo-code').value = '';
             await window.loadAdminPromos();
         } catch (err) {
             window.notify({ type: 'error', message: err.message });
         }
+    };
+
+    window.adminSetBanner = async function(){
+        const code = document.getElementById('admin-banner-code').value.trim().toUpperCase();
+        const reward_percent = parseInt(document.getElementById('admin-banner-reward').value) || 10;
+        const duration_minutes = parseInt(document.getElementById('admin-banner-duration').value) || 120;
+        const max_uses = parseInt(document.getElementById('admin-banner-max').value) || 1;
+        try{
+            await window.apiCall('/api/admin/banner/set','POST',{code,reward_percent,duration_minutes,max_uses});
+            document.getElementById('admin-banner-code').value='';
+            await window.loadPromoBanner();
+            await window.loadAdminPromos();
+            window.notify({type:'success',message:'Баннерный промокод установлен'});
+        }catch(err){window.notify({type:'error',message:err.message});}
+    };
+    window.adminSetAutoBanner = async function(){
+        try{
+            await window.apiCall('/api/admin/banner/auto','POST',{});
+            await window.loadPromoBanner();
+            await window.loadAdminPromos();
+            window.notify({type:'success',message:'Автоматические промокоды включены'});
+        }catch(err){window.notify({type:'error',message:err.message});}
     };
 
     window.adminDeletePromo = async function(code) {
@@ -7892,6 +7800,8 @@
             window.checkRef();
             window.loadEvent();
             window.loadPoll();
+            window.loadPromoBanner();
+            setInterval(window.loadPromoBanner, 30000);
             window.startRocketCycle();
         });
     });
