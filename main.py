@@ -599,6 +599,85 @@ async def health():
 async def api_items():
     return {"items": list(get_items_dict().values())}
 
+@app.get("/api/drops/recent")
+async def api_recent_drops():
+    """Read the live-drop feed through the server Firebase credentials."""
+    if not FIREBASE_OK:
+        return {"drops": [], "firebase_ok": False}
+    try:
+        raw = fbdb.reference("drop_feed").get() or {}
+        values = list(raw.values()) if isinstance(raw, dict) else []
+        clean = []
+        for drop in values:
+            if not isinstance(drop, dict):
+                continue
+            if not drop.get("itemId") or not drop.get("itemName"):
+                continue
+            clean.append(drop)
+        clean.sort(key=lambda d: int(d.get("ts", 0) or 0), reverse=True)
+        return {"drops": clean[:200], "firebase_ok": True}
+    except Exception:
+        log.exception("Could not read recent drops")
+        return {"drops": [], "firebase_ok": False}
+
+@app.post("/api/presence/heartbeat")
+async def api_presence_heartbeat(user=Depends(current_user)):
+    if not FIREBASE_OK:
+        raise HTTPException(503, "Firebase сейчас недоступен")
+    uid = str(user["id"])
+    now_ms = int(time.time() * 1000)
+    first_name = str(user.get("first_name") or "Игрок")[:40]
+    username = str(user.get("username") or "")[:40]
+    try:
+        fbdb.reference(f"presence/{uid}").set({
+            "uid": uid,
+            "name": first_name,
+            "username": username,
+            "last_seen": now_ms,
+        })
+    except Exception:
+        log.exception("Presence heartbeat failed for %s", uid)
+        raise HTTPException(503, "Не удалось обновить онлайн-статус")
+    return {"ok": True, "last_seen": now_ms}
+
+@app.get("/api/presence/online")
+async def api_presence_online(user=Depends(current_user)):
+    if not FIREBASE_OK:
+        return {"online": [], "count": 0, "firebase_ok": False}
+    now_ms = int(time.time() * 1000)
+    cutoff = now_ms - 75_000
+    try:
+        raw = fbdb.reference("presence").get() or {}
+        online = []
+        stale = []
+        if isinstance(raw, dict):
+            for uid, entry in raw.items():
+                if not isinstance(entry, dict):
+                    continue
+                try:
+                    last_seen = int(entry.get("last_seen", 0) or 0)
+                except (TypeError, ValueError):
+                    last_seen = 0
+                if last_seen >= cutoff:
+                    online.append({
+                        "uid": str(uid),
+                        "name": str(entry.get("name") or "Игрок")[:40],
+                        "username": str(entry.get("username") or "")[:40],
+                        "last_seen": last_seen,
+                    })
+                else:
+                    stale.append(str(uid))
+        for stale_uid in stale[:100]:
+            try:
+                fbdb.reference(f"presence/{stale_uid}").delete()
+            except Exception:
+                pass
+        online.sort(key=lambda player: player["last_seen"], reverse=True)
+        return {"online": online[:50], "count": len(online), "firebase_ok": True}
+    except Exception:
+        log.exception("Could not read online presence")
+        return {"online": [], "count": 0, "firebase_ok": False}
+
 @app.get("/api/cases")
 async def api_cases():
     cases = get_cases_dict()
