@@ -6785,7 +6785,10 @@
         const now = Date.now(); const da = now-24*3600*1000;
         let best=null;
         for(const d of dropFeedData){
-            const t = window.normalizeTs(d.ts); if(t<da) continue;
+            const rawTs = Number(d.ts || 0);
+            // Firebase stores timestamps in milliseconds; also accept legacy seconds.
+            const t = rawTs > 0 && rawTs < 1e12 ? rawTs * 1000 : rawTs;
+            if (!Number.isFinite(t) || t < da) continue;
             const livePrice = STATE.items[d.itemId]?.price || d.price || 0;
             if(!best || livePrice > (STATE.items[best.itemId]?.price || best.price || 0)) best = d;
         }
