@@ -6853,7 +6853,8 @@
     };
 
     window.buildLiveDrop = function(d){
-        const bc = window.getRarityColorForItem(d.itemName);
+        const item = STATE.items[d.itemId];
+        const bc = (RARITIES[item?.rarity] || RARITIES.common).color;
         const m = d.method==='upgrade'?'upgrade':'case';
         const ml = d.method==='upgrade'?'Апгрейд':'Кейс';
         const mi = d.method==='upgrade'?'fa-bolt':'fa-box-open';
