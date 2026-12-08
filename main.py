@@ -306,6 +306,18 @@ def get_user_qualifying_deposit_value(uid: str, data: dict | None = None) -> int
     return total
 
 
+def get_withdrawal_deposit_status(uid: str, data: dict | None = None) -> dict:
+    """Eligibility for withdrawing brainrots: approved brainrot deposits >= 2 Garama."""
+    deposited = get_user_qualifying_deposit_value(uid, data)
+    required = get_garama_price() * 2
+    return {
+        "deposit_value": int(deposited),
+        "deposit_required": int(required),
+        "deposit_remaining": max(0, int(required) - int(deposited)),
+        "withdraw_unlocked": int(deposited) >= int(required),
+    }
+
+
 def get_depositable_ids() -> set:
     garama_price = get_garama_price()
     fallback = {i["id"] for i in get_items_dict().values() if int(i.get("price", 0)) >= garama_price}
@@ -1090,6 +1102,49 @@ async def api_cases():
     sections = get_sections_list()
     return {"cases": list(cases.values()), "sections": sections}
 
+@app.get("/api/config")
+async def api_public_config():
+    try:
+        cfg = fbdb.reference("meta/config").get() or {} if FIREBASE_OK else {}
+    except Exception:
+        cfg = {}
+    maintenance = cfg.get("maintenance") if isinstance(cfg, dict) else {}
+    return {
+        "logo_url": str(cfg.get("logo_url") or "") if isinstance(cfg, dict) else "",
+        "rocket_min_crash": (cfg.get("rocket_min_crash", 1.2) if isinstance(cfg, dict) else 1.2),
+        "rocket_max_crash": (cfg.get("rocket_max_crash", 5.0) if isinstance(cfg, dict) else 5.0),
+        "maintenance": maintenance if isinstance(maintenance, dict) else {},
+    }
+
+@app.post("/api/admin/config")
+async def api_admin_config_save(request: Request, user=Depends(require_admin)):
+    if not FIREBASE_OK:
+        raise HTTPException(503, "Firebase сейчас недоступен")
+    body = await request.json()
+    cfg_ref = fbdb.reference("meta/config")
+    current = cfg_ref.get() or {}
+    if not isinstance(current, dict): current = {}
+    for key in ("logo_url", "rocket_min_crash", "rocket_max_crash"):
+        if key in body: current[key] = body[key]
+    maintenance = body.get("maintenance")
+    if isinstance(maintenance, dict):
+        title = str(maintenance.get("title") or "Технический перерыв")[:100]
+        description = str(maintenance.get("description") or "Мы скоро вернёмся.")[:500]
+        footer = str(maintenance.get("footer") or "")[:200]
+        enabled = bool(maintenance.get("enabled"))
+        countdown_enabled = bool(maintenance.get("countdown_enabled"))
+        minutes = max(1, min(10080, int(maintenance.get("minutes", 1) or 1))) if countdown_enabled else 0
+        now_ms = int(time.time() * 1000)
+        current["maintenance"] = {
+            "enabled": enabled, "title": title, "description": description,
+            "footer": footer, "countdown_enabled": countdown_enabled,
+            "minutes": minutes,
+            "until": now_ms + minutes * 60 * 1000 if enabled and countdown_enabled else 0,
+            "updated_at": now_ms, "updated_by": str(user["id"]),
+        }
+    cfg_ref.set(current)
+    return {"ok": True, "config": current}
+
 @app.get("/api/me")
 async def api_me(user=Depends(current_user)):
     uid = str(user["id"])
@@ -1100,6 +1155,11 @@ async def api_me(user=Depends(current_user)):
     data["hasUserCase"] = BOT_USERNAME.lower() in uname
     data["referralCaseAvailable"] = bool(data.get("referralCaseAvailable", False))
     data["isAdmin"] = is_admin(user)
+    try:
+        maintenance = fbdb.reference("meta/config/maintenance").get() or {} if FIREBASE_OK else {}
+    except Exception:
+        maintenance = {}
+    data["maintenance"] = maintenance if isinstance(maintenance, dict) else {}
     data["freeCooldownMs"] = FREE_COOLDOWN_MS
     data["userCooldownMs"] = USER_COOLDOWN_MS
     data["telegram_username"] = user.get("username", "")
@@ -1886,6 +1946,7 @@ async def api_withdraw_options(user=Depends(current_user)):
     wd_ids = get_withdrawable_ids()
     garama_price = get_garama_price()
     min_withdraw_value = garama_price * 2
+    deposit_status = get_withdrawal_deposit_status(uid, data)
     avail = []
     total_val = 0
     for iuid, it in inv.items():
@@ -1902,6 +1963,7 @@ async def api_withdraw_options(user=Depends(current_user)):
         "min_value": min_withdraw_value,
         "total_available_value": total_val,
         "garama_price": garama_price,
+        **deposit_status,
     }
 
 @app.post("/api/withdraw/exchange")
@@ -1971,6 +2033,9 @@ async def api_withdraw_request(request: Request, user=Depends(current_user)):
     if len(nick) < 2 or len(nick) > 64: raise HTTPException(400, "Ник 2..64 символа")
     uid = str(user["id"])
     data = get_user_data(uid)
+    deposit_status = get_withdrawal_deposit_status(uid, data)
+    if not deposit_status["withdraw_unlocked"]:
+        raise HTTPException(403, f"Чтобы вывести брейнротов, сначала пополните аккаунт брейнротами минимум на {deposit_status['deposit_required']} монет (2 Garama). Подтверждено: {deposit_status['deposit_value']}. Осталось: {deposit_status['deposit_remaining']}.")
     inv = data.get("inventory", {}) or {}
     items_dict = get_items_dict()
     wd_ids = get_withdrawable_ids()
