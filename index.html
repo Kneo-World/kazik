@@ -3100,6 +3100,9 @@
             padding: 30px 20px 20px;
         }
 
+        #win-item-visual{position:relative;display:flex;align-items:center;justify-content:center;}
+        .win-item-visual-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;}
+        .win-item-visual-wrap .mutation-corner-icon{width:34px;height:34px;right:0;top:0;}
         .win-item-img {
             width: 140px;
             height: 140px;
@@ -3535,6 +3538,8 @@
             border-color: var(--accent-blue);
         }
 
+        .mutation-corner-icon{position:absolute;right:2px;top:2px;width:22px;height:22px;object-fit:contain;z-index:4;filter:drop-shadow(0 1px 2px #000);pointer-events:none;}
+        .inv-item .item-visual-wrap,.upg-inv-item .item-visual-wrap{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:50px;}
         .inv-item img {
             width: 50px;
             height: 50px;
@@ -4242,7 +4247,14 @@
                 <label style="display:flex;align-items:center;gap:9px;margin-top:8px;"><input type="checkbox" id="admin-new-item-is-mutation" onchange="window.toggleNewItemMutationFields()" style="width:18px;height:18px;"> Это мутация существующего брейнрота</label>
                 <div id="admin-new-item-mutation-fields" style="display:none;padding:10px;border:1px solid var(--accent-gold);border-radius:12px;background:rgba(251,191,36,.05);">
                     <label>Исходный брейнрот</label><select id="admin-new-item-base"></select>
-                    <div style="font-size:10px;color:var(--text-muted);line-height:1.4;">Создаст вариант выбранного брейнрота с отдельной картинкой и указанной выше ценой. Цена не умножается автоматически.</div>
+                    <label style="margin-top:8px;">Тип мутации (значок в углу)</label>
+                    <select id="admin-new-item-mutation-type">
+                        <option value="miniboost">Минибуст</option>
+                        <option value="gold">Голд</option>
+                        <option value="diamond">Алмаз</option>
+                        <option value="bloody">Кровавый</option>
+                    </select>
+                    <div style="font-size:10px;color:var(--text-muted);line-height:1.4;">Создаст вариант выбранного брейнрота. Значок выбранной мутации будет отображаться в углу изображения. Цена задаётся вручную.</div>
                 </div>
                 <button class="btn gold" onclick="window.adminCreateItem()">СОЗДАТЬ</button>
             </div>
@@ -5595,8 +5607,8 @@
 
     window.showWinModal = function(item) {
         const v = document.getElementById('win-item-visual');
-        v.innerHTML = `<img class="win-item-img" src="${window.escapeHtml(item.img || '')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
-            <div class="win-item-emoji" style="display:none;">${window.escapeHtml(item.emoji || '🧠')}</div>`;
+        v.innerHTML = `<div class="win-item-visual-wrap"><img class="win-item-img" src="${window.escapeHtml(item.img || '')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
+            <div class="win-item-emoji" style="display:none;">${window.escapeHtml(item.emoji || '🧠')}</div>${item.mutation_icon?`<img class="mutation-corner-icon" src="${window.escapeHtml(item.mutation_icon)}" title="${window.escapeHtml(item.mutation_name||'Мутация')}" onerror="this.style.display='none';">`:''}</div>`;
         document.getElementById('win-item-name').textContent = item.name;
         document.getElementById('win-item-price').textContent = item.price;
         document.getElementById('win-modal').classList.add('active');
@@ -5844,9 +5856,10 @@
             const livePrice = Number(STATE.items[it.id]?.price ?? it.price ?? 0);
             const canWd = !it.bought && livePrice >= GARAMA_PRICE;
             return `<div class="inv-item" style="border-color:${r.color}" onclick="BF.addToUpg('${it.uid}')">
-                <div style="height:50px;display:flex;align-items:center;justify-content:center;">
+                <div class="item-visual-wrap">
                     <img src="${window.escapeHtml(it.img || '')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
                     <span class="emoji-fallback" style="display:none;">${window.escapeHtml(it.emoji || '🧠')}</span>
+                    ${it.mutation_icon?`<img class="mutation-corner-icon" src="${window.escapeHtml(it.mutation_icon)}" title="${window.escapeHtml(it.mutation_name||'Мутация')}" onerror="this.style.display='none';">`:''}
                 </div>
                 <div class="inv-price">${livePrice}</div>
                 <button class="sell-btn" onclick="event.stopPropagation();BF.sellItem('${it.uid}')">Продать</button>
@@ -7421,7 +7434,11 @@
         const enabled=document.getElementById('admin-new-item-is-mutation')?.checked;
         const box=document.getElementById('admin-new-item-mutation-fields');if(box)box.style.display=enabled?'block':'none';
         const sel=document.getElementById('admin-new-item-base');
-        if(sel && !sel.options.length)sel.innerHTML=STATE.itemsArray.map(i=>`<option value="${window.escapeHtml(i.id)}">${window.escapeHtml(i.name)}</option>`).join('');
+        if(sel && !sel.options.length){
+            const items=(STATE.itemsArray||[]).filter(i=>i && i.id && !i.mutation_id);
+            sel.innerHTML=items.map(i=>`<option value="${window.escapeHtml(i.id)}">${window.escapeHtml(i.name)}</option>`).join('');
+            if(!items.length)sel.innerHTML='<option value="">Сначала загрузи список брейнротов</option>';
+        }
     };
     window.adminCreateItem = async function() {
         const is_mutation=document.getElementById('admin-new-item-is-mutation')?.checked||false;
@@ -7433,8 +7450,10 @@
             img: document.getElementById('admin-new-item-img').value.trim(),
             emoji: document.getElementById('admin-new-item-emoji').value.trim() || '🧠',
             is_mutation,
-            base_item_id: is_mutation ? document.getElementById('admin-new-item-base').value : ''
+            base_item_id: is_mutation ? document.getElementById('admin-new-item-base').value : '',
+            mutation_type_id: is_mutation ? document.getElementById('admin-new-item-mutation-type').value : ''
         };
+        if(is_mutation && (!body.base_item_id || !body.mutation_type_id))return window.notify({type:'warning',message:'Выбери исходный брейнрот и тип мутации'});
         try {
             await window.apiCall('/api/admin/item/create', 'POST', body);
             window.notify({ type: 'success', message: 'Создан' });
@@ -8097,7 +8116,7 @@
                 <div class="inv-price">${price}</div><div class="withdraw-pending-label"><i class="fa-solid fa-clock"></i> ВЫВОД: ${window.escapeHtml(it.withdraw_status==='scheduled'?'ЗАПЛАНИРОВАН':'ОЖИДАЕТ')}</div>
                 <button class="withdraw-cancel-inline" onclick="event.stopPropagation();window.cancelMyWithdraw('${window.escapeHtml(it.withdraw_request)}')">ОТМЕНИТЬ ЗАЯВКУ</button></div>`;
             const canWd=!it.bought && price>=GARAMA_PRICE;
-            return `<div class="inv-item" style="border-color:${r.color}" onclick="BF.addToUpg('${it.uid}')"><div style="height:50px;display:flex;align-items:center;justify-content:center;"><img src="${window.escapeHtml(it.img||'')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="emoji-fallback" style="display:none;">${window.escapeHtml(it.emoji||'🧠')}</span></div><div class="inv-price">${price}</div><button class="sell-btn" onclick="event.stopPropagation();BF.sellItem('${it.uid}')">Продать</button>${canWd?`<button class="withdraw-btn" onclick="event.stopPropagation();BF.quickWithdraw('${it.uid}')">Вывести / обменять</button>`:''}</div>`;
+            return `<div class="inv-item" style="border-color:${r.color}" onclick="BF.addToUpg('${it.uid}')"><div class="item-visual-wrap"><img src="${window.escapeHtml(it.img||'')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="emoji-fallback" style="display:none;">${window.escapeHtml(it.emoji||'🧠')}</span>${it.mutation_icon?`<img class="mutation-corner-icon" src="${window.escapeHtml(it.mutation_icon)}" title="${window.escapeHtml(it.mutation_name||'Мутация')}" onerror="this.style.display='none';">`:''}</div><div class="inv-price">${price}</div><button class="sell-btn" onclick="event.stopPropagation();BF.sellItem('${it.uid}')">Продать</button>${canWd?`<button class="withdraw-btn" onclick="event.stopPropagation();BF.quickWithdraw('${it.uid}')">Вывести / обменять</button>`:''}</div>`;
         }).join('');
     };
 
@@ -8113,7 +8132,7 @@
             window.renderInventory();
             const box=document.getElementById('withdraw-available');
             if(!info.available.length)box.innerHTML='<div style="grid-column:span 3;text-align:center;color:var(--text-muted);padding:15px;">Нет предметов для вывода</div>';
-            else box.innerHTML=info.available.map(it=>{const r=RARITIES[it.rarity]||RARITIES.common;const price=Number(it.mutation_id ? it.price : (STATE.items[it.id]?.price??it.price??0));const sel=wdSelectedItems.some(x=>x.uid===it.uid);return `<div class="inv-item ${sel?'selected':''}" style="border-color:${r.color}" onclick="window.toggleWdItem('${it.uid}')"><div style="height:50px;display:flex;align-items:center;justify-content:center;"><img src="${window.escapeHtml(it.img||'')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="emoji-fallback" style="display:none;">${window.escapeHtml(it.emoji||'🧠')}</span></div><div class="inv-price">${price}</div></div>`;}).join('');
+            else box.innerHTML=info.available.map(it=>{const r=RARITIES[it.rarity]||RARITIES.common;const price=Number(it.mutation_id ? it.price : (STATE.items[it.id]?.price??it.price??0));const sel=wdSelectedItems.some(x=>x.uid===it.uid);return `<div class="inv-item ${sel?'selected':''}" style="border-color:${r.color}" onclick="window.toggleWdItem('${it.uid}')"><div class="item-visual-wrap"><img src="${window.escapeHtml(it.img||'')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="emoji-fallback" style="display:none;">${window.escapeHtml(it.emoji||'🧠')}</span>${it.mutation_icon?`<img class="mutation-corner-icon" src="${window.escapeHtml(it.mutation_icon)}" title="${window.escapeHtml(it.mutation_name||'Мутация')}" onerror="this.style.display='none';">`:''}</div><div class="inv-price">${price}</div></div>`;}).join('');
             const act=document.getElementById('wd-action-box');
             if(act){if(wdSelectedItems.length){const sum=wdSelectedItems.reduce((a,b)=>a+b.price,0);const direct=sum>=MIN_WITHDRAW_VALUE&&wdSelectedItems.every(it=>WD_ALLOWED.includes(it.id)&&!it.bought);act.style.display='block';act.innerHTML=`Выбрано ${wdSelectedItems.length} предметов на ${window.formatNum(sum)} монет<br><div style="display:flex;gap:8px;margin-top:8px;">${direct?'<button class="btn gold" style="margin:0" onclick="window.openWdModal(\'withdraw\')">Вывести</button>':''}<button class="btn" style="margin:0;background:rgba(59,130,246,.15);color:var(--accent-blue)" onclick="window.openWdModal(\'exchange\')">Обменять</button></div>`;}else act.style.display='none';}
             const rl=document.getElementById('my-withdraw-requests');
@@ -8181,7 +8200,7 @@
             const itemSel=document.getElementById('admin-mutation-item'), mutSel=document.getElementById('admin-mutation-choice');
             if(itemSel)itemSel.innerHTML=STATE.itemsArray.map(i=>`<option value="${i.id}">${window.escapeHtml(i.name)}</option>`).join('');
             if(mutSel)mutSel.innerHTML=Object.entries(mutationCatalog).map(([id,m])=>`<option value="${id}">${window.escapeHtml(m.name||id)}</option>`).join('');
-            const list=document.getElementById('admin-mutation-list');if(list)list.innerHTML=Object.entries(mutationCatalog).map(([id,m])=>`<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><img src="${window.escapeHtml(m.img||'')}" style="width:24px;height:24px;object-fit:contain"><span>${window.escapeHtml(m.name||id)} (${id}) • Цена: <b style="color:var(--accent-gold)">${window.formatNum(m.price||0)}</b></span><button class="btn small red" onclick="window.adminDeleteMutation('${id}')">Удалить</button></div>`).join('')||'Мутаций пока нет';
+            const list=document.getElementById('admin-mutation-list');if(list)list.innerHTML=Object.entries(mutationCatalog).map(([id,m])=>`<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><img src="${window.escapeHtml(m.mutation_icon||m.img||'')}" style="width:24px;height:24px;object-fit:contain"><span>${window.escapeHtml(m.name||id)} (${id}) • Цена: <b style="color:var(--accent-gold)">${window.formatNum(m.price||0)}</b></span><button class="btn small red" onclick="window.adminDeleteMutation('${id}')">Удалить</button></div>`).join('')||'Мутаций пока нет';
         }catch(e){console.warn(e);}
     };
     window.adminCreateMutation=async function(){
@@ -8207,7 +8226,7 @@
             const item=items[index];if(!item||!Array.isArray(item.mutations)||!item.mutations.length)return;
             const right=row.querySelector('.right');if(!right)return;
             const trigger=document.createElement('button');trigger.type='button';trigger.title='Выбрать мутацию';trigger.style.cssText='width:30px;height:30px;border:1px solid var(--accent-gold);border-radius:8px;background:rgba(245,166,35,.12);padding:3px;display:flex;align-items:center;justify-content:center;';
-            trigger.innerHTML=`<img src="${window.escapeHtml(item.mutations[0].img||'')}" style="width:22px;height:22px;object-fit:contain">`;
+            trigger.innerHTML=`<img src="${window.escapeHtml(item.mutations[0].mutation_icon||item.mutations[0].img||'')}" style="width:22px;height:22px;object-fit:contain">`;
             trigger.onclick=(ev)=>{ev.stopPropagation();const existing=row.querySelector('.mutation-picker-inline');if(existing){existing.remove();return;}const picker=document.createElement('div');picker.className='mutation-picker-inline';picker.style.cssText='position:absolute;z-index:30;right:8px;top:42px;padding:8px;background:var(--bg-card);border:1px solid var(--accent-gold);border-radius:10px;box-shadow:0 8px 24px #0009;min-width:150px;';
                 const options=[{id:'',name:'Обычная',img:item.img,price:item.price},...item.mutations.map(m=>({id:m.id,name:m.name,img:m.img,price:Number(m.price)||Math.round(item.price*Number(m.price_multiplier||1))}))];
                 picker.innerHTML=options.map(o=>`<button type="button" style="display:flex;align-items:center;gap:7px;width:100%;padding:7px;border:0;background:transparent;color:var(--text-main);text-align:left;font-size:11px" data-mid="${window.escapeHtml(o.id)}"><img src="${window.escapeHtml(o.img||'')}" style="width:24px;height:24px;object-fit:contain">${window.escapeHtml(o.name)} <b style="margin-left:auto;color:var(--accent-gold)">${window.formatNum(o.price)}</b></button>`).join('');
