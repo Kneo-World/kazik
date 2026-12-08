@@ -4000,7 +4000,8 @@
             <div class="ref-level-desc">
                 <div style="font-weight:800;color:var(--text-main);">Бонус с проигрышей: <span id="ref-pct" style="color:var(--accent-gold)">5%</span></div>
                 <div style="margin-top:6px;">Приглашено: <b id="ref-invited" style="color:var(--text-main)">0</b></div>
-                <div style="margin-top:2px;">Заработано с рефералов: <b id="ref-earnings" style="color:var(--accent-gold)">0</b></div>
+                <div style="margin-top:2px;">Заработано за всё время: <b id="ref-earnings" style="color:var(--accent-gold)">0</b></div>
+                <div style="margin-top:2px;">Доступно к выводу: <b id="ref-pending-earnings" style="color:var(--accent-green)">0</b></div>
                 <div class="ref-progress"><div class="ref-progress-bar" id="ref-progress-bar" style="width:0%"></div></div>
                 <div id="ref-next-hint" style="margin-top:4px;font-size:10px;"></div>
             </div>
@@ -4008,6 +4009,14 @@
         <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;font-weight:700;">ВАША ССЫЛКА:</div>
         <div class="ref-link-box" id="ref-link">—</div>
         <button class="btn gold small" onclick="window.copyRefLink()" style="width:100%;"><i class="fa-solid fa-copy"></i> СКОПИРОВАТЬ</button>
+        <div style="margin-top:12px;padding:12px;background:var(--bg-input);border-radius:12px;">
+            <button class="btn green" id="ref-withdraw-btn" onclick="window.withdrawReferralEarnings()" style="width:100%;" disabled>ВЫВЕСТИ НА БАЛАНС</button>
+            <div id="ref-withdraw-hint" style="font-size:10px;color:var(--text-muted);text-align:center;margin-top:7px;line-height:1.4;">Реферальные монеты можно выводить раз в 3 дня.</div>
+        </div>
+    </div>
+    <div class="ref-card">
+        <div style="font-size:13px;font-weight:900;margin-bottom:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;">Приглашённые игроки</div>
+        <div id="ref-invitees-list"><div style="text-align:center;color:var(--text-muted);padding:12px;font-size:12px;">Загрузка...</div></div>
     </div>
     <div class="ref-card">
         <div style="font-size:13px;font-weight:900;margin-bottom:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;">Уровни</div>
@@ -4121,6 +4130,19 @@
         </div>
     </div>
     
+    <div class="ref-card" style="margin:14px 0;">
+        <div style="font-size:13px;font-weight:900;margin-bottom:8px;color:var(--text-main);"><i class="fa-solid fa-ticket" style="color:var(--accent-gold);"></i> Активировать промокод</div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch;">
+            <input type="text" class="promo-input" id="profile-promo-code" placeholder="ВВЕДИТЕ ПРОМОКОД" autocomplete="off" maxlength="32" spellcheck="false" style="min-width:0;width:100%;box-sizing:border-box;height:42px;padding:0 12px;text-transform:uppercase;">
+            <button class="btn gold" type="button" onclick="window.claimProfilePromo()" style="min-width:105px;">АКТИВИРОВАТЬ</button>
+        </div>
+        <div id="profile-promo-hint" style="margin-top:8px;color:var(--text-muted);font-size:10px;line-height:1.45;">Введи промокод на монеты или кейс. Промокоды на пополнение звёздами по-прежнему вводятся при покупке пакета.</div>
+    </div>
+
+    <div class="ref-card" style="margin:14px 0;">
+        <div style="font-size:13px;font-weight:900;margin-bottom:10px;color:var(--text-main);"><i class="fa-solid fa-trophy" style="color:var(--accent-gold);"></i> Мой топ-дроп за всё время</div>
+        <div id="profile-top-drop"><div style="font-size:11px;color:var(--text-muted);text-align:center;padding:10px;">Пока нет дропов</div></div>
+    </div>
     <div class="stats-grid">
         <div class="stat-box"><div class="stat-box__val" id="stat-cases">0</div><div class="stat-box__lbl">Кейсов</div></div>
         <div class="stat-box"><div class="stat-box__val" id="stat-earned">0</div><div class="stat-box__lbl">Заработано</div></div>
@@ -4196,6 +4218,7 @@
         <button class="admin-tab" data-tab="deposits" onclick="window.adminTab('deposits')"><i class="fa-solid fa-money-bill-wave"></i> Заявки пополн.</button>
         <button class="admin-tab" data-tab="settings" onclick="window.adminTab('settings')"><i class="fa-solid fa-gear"></i> Настройки</button>
         <button class="admin-tab" data-tab="stats" onclick="window.adminTab('stats')"><i class="fa-solid fa-chart-line"></i> Статы</button>
+        <button class="admin-tab" data-tab="players" onclick="window.adminTab('players')"><i class="fa-solid fa-users"></i> Все игроки</button>
     <button class="admin-tab" data-tab="bot" onclick="window.adminTab('bot')"><i class="fa-brands fa-telegram"></i> Telegram-бот</button>
     </div>
 
@@ -4550,6 +4573,14 @@
     <div class="admin-panel" data-panel="stats">
         <div id="admin-stats-content"><div style="text-align:center; padding:20px; color:var(--text-muted);">Загрузка...</div></div>
     </div>
+    <div class="admin-panel" data-panel="players">
+        <div class="admin-card">
+            <div class="admin-card-title"><i class="fa-solid fa-users" style="color:var(--accent-gold);"></i> Полный список игроков <span id="admin-players-count" style="font-size:11px;color:var(--text-muted);font-weight:600;"></span></div>
+            <input id="admin-players-search" type="search" placeholder="Поиск по ID, имени или @username" oninput="window.filterAdminPlayers()" style="width:100%;box-sizing:border-box;margin:0 0 12px;padding:11px 12px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border);color:var(--text-main);">
+            <div id="admin-players-list"><div style="text-align:center;color:var(--text-muted);padding:16px;">Загрузка...</div></div>
+            <div id="admin-players-pagination" style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px;"></div>
+        </div>
+    </div>
 </div>
 
 <!-- ========================================== -->
@@ -4634,6 +4665,10 @@
         <div class="stats-grid" style="margin-bottom:15px;">
             <div class="stat-box" style="padding:10px;"><div class="stat-box__val" id="op-cases" style="font-size:16px;">0</div><div class="stat-box__lbl">Кейсов</div></div>
             <div class="stat-box" style="padding:10px;"><div class="stat-box__val" id="op-earned" style="font-size:16px;">0</div><div class="stat-box__lbl">Заработано</div></div>
+        </div>
+        <div class="ref-card" style="margin:12px 0;">
+            <div style="font-size:12px;font-weight:900;margin-bottom:8px;text-align:left;"><i class="fa-solid fa-trophy" style="color:var(--accent-gold);"></i> Топ-дроп за всё время</div>
+            <div id="op-top-drop"><div style="font-size:11px;color:var(--text-muted);text-align:center;padding:8px;">Загрузка...</div></div>
         </div>
         <h3 style="font-size:13px; margin:15px 0 10px; text-align:left; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted);"><i class="fa-solid fa-sack-dollar"></i> Инвентарь</h3>
         <div class="inv-grid" id="op-inventory" style="max-height:250px; overflow-y:auto;"></div>
@@ -4851,8 +4886,9 @@
         my_medals: [],
         medals_hidden: false,
         referrals: 0,
-        referral_level: { level: 1, invited: 0, pct: 5 },
+        referral_level: { level: 1, invited: 0, pct: 10 },
         ref_earnings: 0,
+        top_drop_all_time: null,
         photo_url: ''
     };
 
@@ -5042,7 +5078,7 @@
         if (tabId === 'withdraw') window.loadWithdrawInfo();
         if (tabId === 'deposit') window.loadDepositInfo();
         if (tabId === 'upgrader') { window.renderUpgTabContent(); window.calcUpg(); }
-        if (tabId === 'profile') window.renderProfileMedals();
+        if (tabId === 'profile') { window.renderProfileMedals(); window.refreshProfileTopDrop(); }
         if (tabId === 'rocket') { window.renderRocketItems(); window.updateRocketUI(); }
     };
 
@@ -5709,6 +5745,7 @@
         document.getElementById('stat-inv').textContent = Object.keys(state.inventory || {}).length;
         window.renderInventory();
         window.renderProfileMedals();
+        window.renderPersonalTopDrop();
         window.updateTimers();
         if (document.getElementById('section-case-opening').classList.contains('active') && !isOpening) window.updateOpenBtnState();
     };
@@ -6817,6 +6854,10 @@
             document.getElementById('op-balance').textContent = window.formatNum(data.balance||0);
             document.getElementById('op-cases').textContent = window.formatNum(data.stats?.casesOpened||0);
             document.getElementById('op-earned').textContent = window.formatNum(data.stats?.totalEarned||0);
+            const topDropBox = document.getElementById('op-top-drop');
+            if (topDropBox) topDropBox.innerHTML = data.top_drop_all_time
+                ? `<div style="display:flex;align-items:center;gap:10px;">${window.buildTopDrop(data.top_drop_all_time)}</div>`
+                : '<div style="font-size:11px;color:var(--text-muted);text-align:center;padding:8px;">Пока нет дропов</div>';
             
             if(data.medals && data.medals.length && !data.medals_hidden){
                 document.getElementById('op-medals').innerHTML = data.medals.map(m=>{
@@ -6914,12 +6955,33 @@
         const mi = best.method==='upgrade'?'fa-bolt':'fa-box-open';
         const img = best.itemImg?`<img class="top-drop-img" src="${window.escapeHtml(best.itemImg)}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="top-drop-emoji" style="display:none;">🧠</span>`:`<span class="top-drop-emoji">🧠</span>`;
         const livePrice = STATE.items[best.itemId]?.price || best.price || 0;
+        const chanceLine = m==='upgrade' && best.upgrade_chance !== undefined && best.upgrade_chance !== null && Number.isFinite(Number(best.upgrade_chance))
+            ? `<div style="font-size:10px;color:var(--text-muted);margin-top:3px;">Шанс апгрейда: <b style="color:var(--accent-gold);">${Number(best.upgrade_chance).toLocaleString('ru-RU',{maximumFractionDigits:2})}%</b></div>` : '';
         return `<div class="top-drop-img-wrap">${img}</div>
             <div class="top-drop-info">
                 <div class="top-drop-name">${window.escapeHtml(best.itemName||'Предмет')}</div>
                 <div class="top-drop-price"><i class="fa-solid fa-coins"></i> ${window.formatNum(livePrice)}</div>
-                <div class="top-drop-method ${m}"><i class="fa-solid ${mi}"></i> ${ml}</div>
+                <div class="top-drop-method ${m}"><i class="fa-solid ${mi}"></i> ${ml}</div>${chanceLine}
             </div>`;
+    };
+
+    window.renderPersonalTopDrop = function(){
+        const box = document.getElementById('profile-top-drop');
+        if (!box) return;
+        const best = state.top_drop_all_time;
+        if (!best) {
+            box.innerHTML = '<div style="font-size:11px;color:var(--text-muted);text-align:center;padding:10px;">Пока нет дропов</div>';
+            return;
+        }
+        box.innerHTML = `<div style="display:flex;align-items:center;gap:10px;">${window.buildTopDrop(best)}</div>`;
+    };
+
+    window.refreshProfileTopDrop = async function(){
+        try {
+            const data = await window.apiCall('/api/me');
+            state.top_drop_all_time = data.top_drop_all_time || null;
+            window.renderPersonalTopDrop();
+        } catch (err) { console.warn('Personal top drop refresh failed:', err.message); }
     };
 
     window.buildLiveDrop = function(d){
@@ -6932,7 +6994,9 @@
         const uid = String(d.user_id||'');
         const nick = window.escapeHtml(d.nick||'');
         const livePrice = STATE.items[d.itemId]?.price || d.price || 0;
-        return `<div class="live-drop-item" style="border-color:${bc}" onclick="window.BF.openProfile('${uid}','${nick}',${livePrice})">
+        const caseTooltip = d.method !== 'upgrade' && d.case_name
+            ? ` title="${window.escapeHtml('Получен из кейса: ' + d.case_name)}"` : '';
+        return `<div class="live-drop-item" style="border-color:${bc}"${caseTooltip} onclick="window.BF.openProfile('${uid}','${nick}',${livePrice})">
             ${img}
             <div class="ld-name">${window.escapeHtml(d.itemName||'')}</div>
             <div class="ld-price"><i class="fa-solid fa-coins"></i> ${window.formatNum(livePrice)}</div>
@@ -7033,8 +7097,9 @@
             state.my_medals = data.my_medals||[];
             state.medals_hidden = data.medals_hidden||false;
             state.referrals = data.referrals||0;
-            state.referral_level = data.referral_level||{level:1,invited:0,pct:5};
+            state.referral_level = data.referral_level||{level:1,invited:0,pct:10};
             state.ref_earnings = data.ref_earnings||0;
+            state.top_drop_all_time = data.top_drop_all_time || null;
             if(data.isAdmin){
                 const n1 = document.getElementById('nav-admin'); if(n1) n1.style.display='flex';
                 const n2 = document.getElementById('pc-nav-admin'); if(n2) n2.style.display='flex';
@@ -7152,6 +7217,34 @@
         }
     };
 
+    window.claimProfilePromo = async function(){
+        const input = document.getElementById('profile-promo-code');
+        const hint = document.getElementById('profile-promo-hint');
+        const code = String(input?.value || '').trim().toUpperCase();
+        if (!code) { window.notify({type:'warning',message:'Введи промокод'}); return; }
+        if (input) input.value = code;
+        try {
+            const result = await window.apiCall('/api/claim_promo','POST',{code});
+            if (hint) {
+                hint.style.color = 'var(--accent-green)';
+                hint.textContent = result.type === 'case' ? 'Промокод активирован! Награда зачислена в инвентарь.' : `Промокод активирован! Начислено ${window.formatNum(result.reward || 0)} монет.`;
+            }
+            if (input) input.value = '';
+            await window.loadData();
+            window.notify({type:'success',title:'ПРОМОКОД АКТИВИРОВАН',message:result.type === 'case' ? 'Награда добавлена в инвентарь.' : `Начислено ${window.formatNum(result.reward || 0)} монет.`});
+            window.haptic('success');
+        } catch (err) {
+            if (hint) { hint.style.color = 'var(--accent-red)'; hint.textContent = err.message; }
+            window.notify({type:'error',message:err.message});
+            window.haptic('error');
+        }
+    };
+
+    document.getElementById('profile-promo-code')?.addEventListener('input', () => {
+        const hint = document.getElementById('profile-promo-hint');
+        if (hint) { hint.style.color = 'var(--text-muted)'; hint.textContent = 'Нажми «Активировать», чтобы получить награду.'; }
+    });
+
     window.loadReferralInfo = async function(){
         try{
             const info = await window.apiCall('/api/referral/info');
@@ -7159,10 +7252,29 @@
             document.getElementById('ref-pct').textContent = info.level.pct+'%';
             document.getElementById('ref-invited').textContent = info.referrals;
             document.getElementById('ref-earnings').textContent = window.formatNum(info.ref_earnings);
+            document.getElementById('ref-pending-earnings').textContent = window.formatNum(info.ref_pending_earnings||0);
             document.getElementById('ref-link').textContent = info.invite_link;
+            const withdrawBtn = document.getElementById('ref-withdraw-btn');
+            const withdrawHint = document.getElementById('ref-withdraw-hint');
+            if (withdrawBtn) withdrawBtn.disabled = !info.ref_can_withdraw;
+            if (withdrawHint) {
+                if ((info.ref_pending_earnings||0) <= 0) withdrawHint.textContent = 'Когда рефералы принесут монеты, они появятся здесь.';
+                else if (info.ref_can_withdraw) withdrawHint.textContent = 'Средства готовы к выводу. Нажми кнопку, чтобы перевести их на баланс.';
+                else withdrawHint.textContent = 'Следующий вывод: ' + new Date(info.ref_next_withdrawal_at).toLocaleString('ru-RU') + '. Вывод доступен раз в 3 дня.';
+            }
+            const inviteesBox = document.getElementById('ref-invitees-list');
+            const invitees = Array.isArray(info.invitees) ? info.invitees : [];
+            if (inviteesBox) inviteesBox.innerHTML = invitees.length ? invitees.map(player => `
+                <div class="admin-drop-row" onclick="window.openOtherProfile('${window.escapeHtml(player.uid)}','',0)" style="align-items:center;cursor:pointer;">
+                    <div class="meta"><div class="nick">${window.escapeHtml(player.name||'Игрок')} ${player.username?`<span style="font-size:10px;color:var(--text-muted);font-weight:500;">@${window.escapeHtml(player.username)}</span>`:''}</div>
+                    <div class="item">ID: ${window.escapeHtml(player.uid)}</div></div>
+                    <div style="font-size:12px;font-weight:900;color:var(--accent-gold);white-space:nowrap;">+${window.formatNum(player.earned||0)} <i class="fa-solid fa-coins"></i></div>
+                </div>`).join('') : '<div style="text-align:center;color:var(--text-muted);padding:12px;font-size:12px;">Пока никто не перешёл по вашей ссылке</div>';
             const nextLvl = info.next_level;
             if(nextLvl){
-                const pct = Math.min(100, info.referrals/nextLvl.invited*100);
+                const levelStart = Number(info.level?.invited || 0);
+                const levelSpan = Math.max(1, Number(nextLvl.invited || 1) - levelStart);
+                const pct = Math.max(0, Math.min(100, (Number(info.referrals||0)-levelStart)/levelSpan*100));
                 document.getElementById('ref-progress-bar').style.width = pct+'%';
                 document.getElementById('ref-next-hint').textContent = `До уровня ${nextLvl.level}: ${nextLvl.invited-info.referrals} приглашений (${nextLvl.pct}%)`;
             } else {
@@ -7179,6 +7291,24 @@
                 <div class="item">${p.type==='case'?'Кейс: '+window.escapeHtml(p.case_id):'Монеты: '+p.reward} • ${p.used}/${p.max_uses}</div></div>
             </div>`).join('');
         }catch(err){console.error(err);}
+    };
+
+    window.withdrawReferralEarnings = async function(){
+        const btn = document.getElementById('ref-withdraw-btn');
+        if (btn) btn.disabled = true;
+        try {
+            const result = await window.apiCall('/api/referral/withdraw', 'POST', {});
+            state.balance = Number(result.balance || state.balance);
+            window.updateUI();
+            window.notify({type:'success', message:`На баланс выведено ${window.formatNum(result.amount)} монет`});
+            window.haptic('success');
+            await window.loadReferralInfo();
+        } catch (err) {
+            window.notify({type:'error', message:err.message});
+            await window.loadReferralInfo();
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     };
 
     window.copyRefLink = function(){
@@ -7321,6 +7451,7 @@
         document.querySelectorAll('.admin-panel').forEach(p => p.classList.toggle('active', p.dataset.panel === name));
         window.haptic('light');
         if (name === 'stats') window.loadAdminStats();
+        if (name === 'players') window.loadAdminPlayers();
         if (name === 'promo') window.loadAdminPromos();
         if (name === 'items') window.loadAdminItemsList();
         if (name === 'cases') window.loadAdminCasesList();
@@ -7331,6 +7462,59 @@
         if (name === 'deposits') window.loadAdminDeposits();
         if (name === 'bot') window.loadAdminBotConfig();
         if (name === 'settings') window.loadAdminConfig();
+    };
+
+    window.adminPlayersCache = [];
+    window.adminPlayersPage = 0;
+    window.loadAdminPlayers = async function(){
+        const list = document.getElementById('admin-players-list');
+        if (list) list.innerHTML = '<div style="text-align:center;color:var(--text-muted);padding:16px;">Загрузка игроков...</div>';
+        try {
+            const data = await window.apiCall('/api/admin/players');
+            window.adminPlayersCache = Array.isArray(data.players) ? data.players : [];
+            window.adminPlayersPage = 0;
+            const count = document.getElementById('admin-players-count');
+            if (count) count.textContent = `(${window.formatNum(data.count || window.adminPlayersCache.length)})`;
+            window.renderAdminPlayers();
+        } catch (err) {
+            if (list) list.innerHTML = `<div style="color:var(--accent-red);text-align:center;padding:16px;">${window.escapeHtml(err.message)}</div>`;
+        }
+    };
+
+    window.filterAdminPlayers = function(){
+        window.adminPlayersPage = 0;
+        window.renderAdminPlayers();
+    };
+
+    window.changeAdminPlayersPage = function(delta){
+        window.adminPlayersPage = Math.max(0, window.adminPlayersPage + delta);
+        window.renderAdminPlayers();
+    };
+
+    window.renderAdminPlayers = function(){
+        const list = document.getElementById('admin-players-list');
+        const pagesBox = document.getElementById('admin-players-pagination');
+        if (!list) return;
+        const query = String(document.getElementById('admin-players-search')?.value || '').trim().toLowerCase().replace(/^@/, '');
+        const filtered = window.adminPlayersCache.filter(player => {
+            const haystack = [player.uid, player.name, player.username].join(' ').toLowerCase();
+            return !query || haystack.includes(query);
+        });
+        const pageSize = 50;
+        const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+        window.adminPlayersPage = Math.min(window.adminPlayersPage, pageCount - 1);
+        const start = window.adminPlayersPage * pageSize;
+        const rows = filtered.slice(start, start + pageSize);
+        list.innerHTML = rows.length ? rows.map(player => `
+            <div class="admin-drop-row" onclick="window.openOtherProfile('${window.escapeHtml(player.uid)}','',0)" style="cursor:pointer;align-items:center;">
+                <div class="meta" style="min-width:0;"><div class="nick">${player.is_online?'<span style="color:var(--accent-green);">● </span>':''}${window.escapeHtml(player.name||'Игрок')} ${player.username?`<span style="font-size:10px;color:var(--text-muted);font-weight:500;">@${window.escapeHtml(player.username)}</span>`:''}</div>
+                <div class="item">ID: ${window.escapeHtml(player.uid)} • ${window.formatNum(player.inventory_count||0)} предметов • ${window.formatNum(player.cases_opened||0)} кейсов • ${window.formatNum(player.referrals||0)} реф.</div></div>
+                <div style="font-size:12px;font-weight:900;color:var(--accent-gold);white-space:nowrap;">${window.formatNum(player.balance||0)} <i class="fa-solid fa-coins"></i></div>
+            </div>`).join('') : '<div style="text-align:center;color:var(--text-muted);padding:16px;">Игроки не найдены</div>';
+        if (pagesBox) pagesBox.innerHTML = filtered.length > pageSize ? `
+            <button class="btn small" ${window.adminPlayersPage===0?'disabled':''} onclick="window.changeAdminPlayersPage(-1)">←</button>
+            <span style="font-size:11px;color:var(--text-muted);">${window.adminPlayersPage+1} / ${pageCount} • ${filtered.length} игроков</span>
+            <button class="btn small" ${window.adminPlayersPage>=pageCount-1?'disabled':''} onclick="window.changeAdminPlayersPage(1)">→</button>` : `<span style="font-size:11px;color:var(--text-muted);">${filtered.length} игроков</span>`;
     };
 
     window.loadAdminStats = async function() {
