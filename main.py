@@ -139,17 +139,15 @@ MAX_PROMO_USES = 1_000_000
 
 DEFAULT_WITHDRAWABLE = {"garama", "burguro", "pegas", "cerberus", "dragon", "skibidi", "meowl", "strawberry"}
 
+REFERRAL_WITHDRAW_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000
 REFERRAL_LEVELS = [
-    {"level": 1, "invited": 0,    "pct": 5},
-    {"level": 2, "invited": 50,   "pct": 10},
-    {"level": 3, "invited": 200,  "pct": 15},
-    {"level": 4, "invited": 500,  "pct": 20},
-    {"level": 5, "invited": 1000, "pct": 25},
-    {"level": 6, "invited": 2000, "pct": 30},
-    {"level": 7, "invited": 5000, "pct": 35},
-    {"level": 8, "invited": 10000,"pct": 40},
-    {"level": 9, "invited": 25000,"pct": 45},
-    {"level": 10,"invited": 50000,"pct": 50},
+    {"level": 1, "invited": 0,   "pct": 10},
+    {"level": 2, "invited": 10,  "pct": 25},
+    {"level": 3, "invited": 30,  "pct": 30},
+    {"level": 4, "invited": 75,  "pct": 35},
+    {"level": 5, "invited": 150, "pct": 40},
+    {"level": 6, "invited": 300, "pct": 45},
+    {"level": 7, "invited": 600, "pct": 50},
 ]
 
 def init_firebase():
@@ -332,6 +330,8 @@ def _default_user() -> dict:
         "referralCaseAvailable": False, "referralCaseClaimed": False,
         "pending_topup_promo": None,
         "invited_by": "", "ref_earnings": 0,
+        "ref_pending_earnings": 0, "ref_last_withdrawal_at": 0,
+        "ref_earnings_by_user": {},
         "medals": {}, "medals_hidden": False,
         "stats": {
             "casesOpened": 0, "itemsSold": 0, "upgradeSuccess": 0, "upgradeFail": 0,
@@ -445,23 +445,30 @@ def make_inv_item(item: dict) -> dict:
     uid = "u_%d_%s" % (int(time.time() * 1000), "".join(random.choices("abcdef0123456789", k=6)))
     return {**item, "uid": uid}
 
-def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, price: int, method: str, user_id: str):
-    """Publish a drop with a Firebase-generated unique key and useful diagnostics."""
+def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, price: int, method: str, user_id: str,
+              case_id: str | None = None, case_name: str | None = None, upgrade_chance: float | None = None):
+    """Publish a drop with its source details for live-feed tooltips and top-drop cards."""
     if not FIREBASE_OK:
         log.error("Live drop not saved: Firebase Admin is not initialized")
         return False
     try:
         now_ms = int(time.time() * 1000)
+        normalized_method = "upgrade" if method == "upgrade" else "case"
         drop = {
             "nick": str(nick or "Player")[:64],
             "itemId": str(item_id or ""),
             "itemName": str(item_name or "Предмет"),
             "itemImg": str(item_img or ""),
             "price": int(price or 0),
-            "method": "upgrade" if method == "upgrade" else "case",
+            "method": normalized_method,
             "user_id": str(user_id),
             "ts": now_ms,
         }
+        if normalized_method == "case":
+            drop["case_id"] = str(case_id or "")
+            drop["case_name"] = str(case_name or case_id or "Кейс")[:100]
+        elif upgrade_chance is not None:
+            drop["upgrade_chance"] = round(max(0.0, min(100.0, float(upgrade_chance))), 2)
         # push() generates a collision-safe key even when many users win in one millisecond.
         ref = fbdb.reference("drop_feed").push()
         ref.set(drop)
@@ -470,6 +477,44 @@ def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, pri
     except Exception:
         log.exception("Failed to publish live drop (uid=%s, item=%s)", user_id, item_id)
         return False
+
+
+def get_user_top_drop(user_id: str) -> dict | None:
+    """Return this player's most valuable recorded drop across all saved drop history."""
+    if not FIREBASE_OK:
+        return None
+    try:
+        raw = fbdb.reference("drop_feed").get() or {}
+        values = raw.values() if isinstance(raw, dict) else []
+        candidates = []
+        for entry in values:
+            if not isinstance(entry, dict) or str(entry.get("user_id") or "") != str(user_id):
+                continue
+            item_id = str(entry.get("itemId") or "")
+            item_name = str(entry.get("itemName") or "")
+            if not item_id or not item_name:
+                continue
+            try:
+                price = int(entry.get("price", 0) or 0)
+            except (TypeError, ValueError):
+                price = 0
+            candidates.append({
+                "nick": str(entry.get("nick") or "Player"),
+                "itemId": item_id,
+                "itemName": item_name,
+                "itemImg": str(entry.get("itemImg") or ""),
+                "price": price,
+                "method": "upgrade" if entry.get("method") == "upgrade" else "case",
+                "case_id": str(entry.get("case_id") or ""),
+                "case_name": str(entry.get("case_name") or ""),
+                "upgrade_chance": entry.get("upgrade_chance"),
+                "user_id": str(user_id),
+                "ts": int(entry.get("ts", 0) or 0),
+            })
+        return max(candidates, key=lambda d: (d["price"], d["ts"])) if candidates else None
+    except Exception:
+        log.exception("Could not calculate all-time top drop for uid=%s", user_id)
+        return None
 
 def get_active_event() -> dict | None:
     if not FIREBASE_OK: return None
@@ -500,7 +545,7 @@ def apply_referral_earnings(loser_uid: str, coins_lost: int):
     if coins_lost <= 0 or not FIREBASE_OK: return
     try:
         loser_data = get_user_data(loser_uid)
-        referrer_uid = loser_data.get("invited_by")
+        referrer_uid = str(loser_data.get("invited_by") or "")
         if not referrer_uid: return
         ref_data = get_user_data(referrer_uid, strict=True)
         if not ref_data: return
@@ -508,11 +553,24 @@ def apply_referral_earnings(loser_uid: str, coins_lost: int):
         pct = lvl["pct"]
         bonus = int(coins_lost * pct / 100)
         if bonus <= 0: return
+        now_ms = int(time.time() * 1000)
+        loser_name = str(loser_data.get("first_name") or loser_data.get("username") or f"Игрок #{loser_uid}")[:64]
+        loser_username = str(loser_data.get("username") or "")[:40]
         def upd(d):
-            d["balance"] = int(d.get("balance", 0)) + bonus
-            d["ref_earnings"] = int(d.get("ref_earnings", 0)) + bonus
+            d["ref_pending_earnings"] = int(d.get("ref_pending_earnings", 0) or 0) + bonus
+            d["ref_earnings"] = int(d.get("ref_earnings", 0) or 0) + bonus
             d["stats"]["coinsReferralEarned"] = int(d["stats"].get("coinsReferralEarned", 0)) + bonus
             d["stats"]["totalEarned"] = int(d["stats"].get("totalEarned", 0)) + bonus
+            ledger = d.setdefault("ref_earnings_by_user", {})
+            old_entry = ledger.get(str(loser_uid), {})
+            if not isinstance(old_entry, dict): old_entry = {}
+            ledger[str(loser_uid)] = {
+                "uid": str(loser_uid),
+                "name": loser_name,
+                "username": loser_username,
+                "earned": int(old_entry.get("earned", 0) or 0) + bonus,
+                "last_earned_at": now_ms,
+            }
             return d
         atomic_update(referrer_uid, upd)
     except Exception:
@@ -925,6 +983,9 @@ async def api_recent_drops():
                 "itemImg": str(drop.get("itemImg") or ""),
                 "price": int(drop.get("price", 0) or 0),
                 "method": "upgrade" if drop.get("method") == "upgrade" else "case",
+                "case_id": str(drop.get("case_id") or ""),
+                "case_name": str(drop.get("case_name") or ""),
+                "upgrade_chance": drop.get("upgrade_chance"),
                 "user_id": str(drop.get("user_id") or ""),
                 "ts": int(drop.get("ts", 0) or 0),
             })
@@ -1004,6 +1065,7 @@ async def api_me(user=Depends(current_user)):
     data = get_user_data(uid)
     uname = (user.get("first_name", "") + user.get("last_name", "") + user.get("username", "")).lower()
     data["uid"] = uid
+    data["top_drop_all_time"] = get_user_top_drop(uid)
     data["hasUserCase"] = BOT_USERNAME.lower() in uname
     data["referralCaseAvailable"] = bool(data.get("referralCaseAvailable", False))
     data["isAdmin"] = is_admin(user)
@@ -1157,7 +1219,8 @@ async def api_open_case(request: Request, user=Depends(current_user)):
     if not atomic_update(uid, upd): raise HTTPException(400, "Не удалось открыть кейс.")
     for r in results:
         if r["type"] != "coin":
-            push_drop(nick, r["item"]["id"], r["item"]["name"], r["item"]["img"], r["item"]["price"], "case", uid)
+            push_drop(nick, r["item"]["id"], r["item"]["name"], r["item"]["img"], r["item"]["price"],
+                      "case", uid, case_id=case_type, case_name=case_cfg.get("name", case_type))
 
     new_data = get_user_data(uid)
     return {"ok": True, "results": results, "balance": new_data["balance"],
@@ -1285,7 +1348,8 @@ async def api_upgrade(request: Request, user=Depends(current_user)):
         return d
     if not atomic_update(uid, upd): raise HTTPException(400, "Ошибка апгрейда")
     if success:
-        push_drop(user.get("first_name") or "Player", target["id"], target["name"], target["img"], target["price"], "upgrade", uid)
+        push_drop(user.get("first_name") or "Player", target["id"], target["name"], target["img"],
+                  target["price"], "upgrade", uid, upgrade_chance=chance)
     else:
         apply_referral_earnings(uid, total)
     new_data = get_user_data(uid)
@@ -1531,10 +1595,26 @@ async def api_claim_referral(request: Request, user=Depends(current_user)):
         if current.get("referralCaseClaimed"):
             return {"ok": True, "already_claimed": True, "referralCaseAvailable": bool(current.get("referralCaseAvailable"))}
         raise HTTPException(400, "Реферальный кейс доступен только новым игрокам и один раз")
+    now_ms = int(time.time() * 1000)
+    invited_name = str(user.get("first_name") or user.get("username") or f"Игрок #{uid}")[:64]
+    invited_username = str(user.get("username") or "")[:40]
     def upd2(d):
         d["referrals"] = int(d.get("referrals", 0)) + 1
-        d["balance"] = int(d.get("balance", 0)) + 4
+        # The inviter's signup reward goes into the same 3-day withdrawable pool.
+        d["ref_pending_earnings"] = int(d.get("ref_pending_earnings", 0) or 0) + 4
+        d["ref_earnings"] = int(d.get("ref_earnings", 0) or 0) + 4
+        d["stats"]["coinsReferralEarned"] = int(d["stats"].get("coinsReferralEarned", 0)) + 4
         d["stats"]["totalEarned"] = int(d["stats"].get("totalEarned", 0)) + 4
+        ledger = d.setdefault("ref_earnings_by_user", {})
+        old_entry = ledger.get(uid, {})
+        if not isinstance(old_entry, dict): old_entry = {}
+        ledger[uid] = {
+            "uid": uid,
+            "name": invited_name,
+            "username": invited_username,
+            "earned": int(old_entry.get("earned", 0) or 0) + 4,
+            "last_earned_at": now_ms,
+        }
         return d
     atomic_update(ref_id, upd2)
     return {"ok": True, "bonus": 2, "referralCaseAvailable": True}
@@ -1551,7 +1631,8 @@ async def api_user_profile(target_uid: str, user=Depends(current_user)):
             "lastFree": int(data.get("lastFree", 0) or 0), "lastUser": int(data.get("lastUser", 0) or 0),
             "medals": medals, "medals_hidden": bool(data.get("medals_hidden")),
             "username": data.get("username", ""), "first_name": data.get("first_name", ""),
-            "photo_url": data.get("photo_url", "")}
+            "photo_url": data.get("photo_url", ""),
+            "top_drop_all_time": get_user_top_drop(target_uid)}
 
 @app.post("/api/topup-promo/validate")
 async def api_validate_topup_promo(request: Request, user=Depends(current_user)):
@@ -1629,14 +1710,74 @@ async def api_referral_info(user=Depends(current_user)):
             p = fbdb.reference(f"promos/{code}").get()
             if p: my_promo_list.append({"code": code, **p})
         except Exception: pass
+
+    # Build the complete list of players who used this user's referral link.
+    invited_players = []
+    try:
+        all_users = fbdb.reference("users").get() or {}
+        ledger = data.get("ref_earnings_by_user", {}) or {}
+        for invited_uid, invited_data in all_users.items():
+            if not isinstance(invited_data, dict) or str(invited_data.get("invited_by") or "") != uid:
+                continue
+            entry = ledger.get(str(invited_uid), {}) if isinstance(ledger, dict) else {}
+            if not isinstance(entry, dict): entry = {}
+            invited_players.append({
+                "uid": str(invited_uid),
+                "name": str(invited_data.get("first_name") or entry.get("name") or "Игрок")[:64],
+                "username": str(invited_data.get("username") or entry.get("username") or "")[:40],
+                "earned": int(entry.get("earned", 0) or 0),
+                "last_earned_at": int(entry.get("last_earned_at", 0) or 0),
+            })
+        invited_players.sort(key=lambda item: (item["earned"], item["name"].lower()), reverse=True)
+    except Exception:
+        log.exception("Could not build referral invitee list uid=%s", uid)
+
+    now_ms = int(time.time() * 1000)
+    last_withdrawal = int(data.get("ref_last_withdrawal_at", 0) or 0)
+    next_withdrawal = last_withdrawal + REFERRAL_WITHDRAW_COOLDOWN_MS if last_withdrawal else 0
     return {
         "referrals": invited, "level": lvl, "next_level": next_lvl,
-        "ref_earnings": int(data.get("ref_earnings", 0)),
+        "ref_earnings": int(data.get("ref_earnings", 0) or 0),
+        "ref_pending_earnings": int(data.get("ref_pending_earnings", 0) or 0),
+        "ref_last_withdrawal_at": last_withdrawal,
+        "ref_next_withdrawal_at": next_withdrawal,
+        "ref_can_withdraw": bool(int(data.get("ref_pending_earnings", 0) or 0) > 0 and (not next_withdrawal or now_ms >= next_withdrawal)),
+        "invitees": invited_players,
         "levels": REFERRAL_LEVELS,
         "my_promos": my_promo_list,
         "bot_username": BOT_USERNAME,
         "invite_link": f"https://t.me/{BOT_USERNAME}?startapp=ref_{uid}",
     }
+
+@app.post("/api/referral/withdraw")
+async def api_referral_withdraw(user=Depends(current_user)):
+    if not FIREBASE_OK:
+        raise HTTPException(503, "Реферальная система временно недоступна")
+    uid = str(user["id"])
+    now_ms = int(time.time() * 1000)
+    result = {"ok": False, "amount": 0, "next_withdrawal_at": 0, "error": "Нет монет для вывода"}
+    def upd(d):
+        pending = int(d.get("ref_pending_earnings", 0) or 0)
+        last = int(d.get("ref_last_withdrawal_at", 0) or 0)
+        next_at = last + REFERRAL_WITHDRAW_COOLDOWN_MS if last else 0
+        if pending <= 0:
+            result["error"] = "Пока нет заработанных реферальных монет"
+            result["next_withdrawal_at"] = next_at
+            return None
+        if next_at and now_ms < next_at:
+            result["error"] = "Вывод доступен раз в 3 дня"
+            result["next_withdrawal_at"] = next_at
+            return None
+        d["balance"] = int(d.get("balance", 0) or 0) + pending
+        d["ref_pending_earnings"] = 0
+        d["ref_last_withdrawal_at"] = now_ms
+        result.update({"ok": True, "amount": pending, "balance": d["balance"],
+                       "next_withdrawal_at": now_ms + REFERRAL_WITHDRAW_COOLDOWN_MS, "error": ""})
+        return d
+    atomic_update(uid, upd)
+    if not result["ok"]:
+        raise HTTPException(400, result["error"])
+    return result
 
 @app.post("/api/referral/create_promo")
 async def api_referral_create_promo(request: Request, user=Depends(current_user)):
@@ -2619,6 +2760,50 @@ async def admin_lists_save(request: Request, user=Depends(require_admin)):
         fbdb.reference("meta/depositable_items").set({k: True for k in dep_ids})
         
     return {"ok": True}
+
+@app.get("/api/admin/players")
+async def admin_players(user=Depends(require_admin)):
+    if not FIREBASE_OK:
+        return {"players": [], "count": 0, "firebase_ok": False}
+    try:
+        users = fbdb.reference("users").get() or {}
+        presence = fbdb.reference("presence").get() or {}
+        players = []
+        for uid, entry in users.items():
+            if not isinstance(entry, dict):
+                continue
+            stats = entry.get("stats") if isinstance(entry.get("stats"), dict) else {}
+            inventory = entry.get("inventory") if isinstance(entry.get("inventory"), dict) else {}
+            try: balance = int(entry.get("balance", 0) or 0)
+            except (TypeError, ValueError): balance = 0
+            try: referrals = int(entry.get("referrals", 0) or 0)
+            except (TypeError, ValueError): referrals = 0
+            try: cases_opened = int(stats.get("casesOpened", 0) or 0)
+            except (TypeError, ValueError): cases_opened = 0
+            pres = presence.get(str(uid), {}) if isinstance(presence, dict) else {}
+            if not isinstance(pres, dict): pres = {}
+            try: last_seen = int(pres.get("last_seen", 0) or 0)
+            except (TypeError, ValueError): last_seen = 0
+            try: ref_earnings = int(entry.get("ref_earnings", 0) or 0)
+            except (TypeError, ValueError): ref_earnings = 0
+            players.append({
+                "uid": str(uid),
+                "name": str(entry.get("first_name") or "Игрок")[:64],
+                "username": str(entry.get("username") or "")[:40],
+                "balance": balance,
+                "inventory_count": len(inventory),
+                "cases_opened": cases_opened,
+                "referrals": referrals,
+                "ref_earnings": ref_earnings,
+                "last_seen": last_seen,
+                "is_online": bool(pres and last_seen >= int(time.time() * 1000) - 90000),
+            })
+        players.sort(key=lambda item: (item["last_seen"], item["balance"]), reverse=True)
+        return {"players": players, "count": len(players), "firebase_ok": True}
+    except Exception:
+        log.exception("Could not load full admin players list")
+        raise HTTPException(500, "Не удалось загрузить список игроков")
+
 
 @app.get("/api/admin/stats")
 async def admin_stats(user=Depends(require_admin)):
