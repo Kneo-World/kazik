@@ -4002,6 +4002,7 @@
                 <div style="margin-top:6px;">Приглашено: <b id="ref-invited" style="color:var(--text-main)">0</b></div>
                 <div style="margin-top:2px;">Заработано за всё время: <b id="ref-earnings" style="color:var(--accent-gold)">0</b></div>
                 <div style="margin-top:2px;">Доступно к выводу: <b id="ref-pending-earnings" style="color:var(--accent-green)">0</b></div>
+                <div id="ref-deposit-requirement" style="margin-top:5px;font-size:10px;color:var(--accent-gold);line-height:1.45;">Для вывода сначала нужно пополнить на сумму двух Garama.</div>
                 <div class="ref-progress"><div class="ref-progress-bar" id="ref-progress-bar" style="width:0%"></div></div>
                 <div id="ref-next-hint" style="margin-top:4px;font-size:10px;"></div>
             </div>
@@ -4080,7 +4081,7 @@
     <h2 class="section-title"><i class="fa-solid fa-circle-down" style="color:var(--accent-gold)"></i> Пополнение брейнротами</h2>
     <div class="ref-card">
         <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px;line-height:1.5;">
-            Выберите брейнрота которого хотите получить. С вашего баланса/инвентаря ничего не списывается! Заявка уйдёт админу, и после подтверждения предмет появится у вас.
+            Выберите брейнротов для пополнения. После подтверждения заявки их стоимость будет начислена монетами на ваш баланс — сами брейнроты в инвентарь не добавляются. Промокод на пополнение даст дополнительный процент монет.
         </div>
         <div style="font-size:11px;color:var(--text-muted);font-weight:700;margin-bottom:6px;">ДОСТУПНЫЕ ДЛЯ ПОПОЛНЕНИЯ:</div>
         <div class="inv-grid" id="deposit-available"><div style="grid-column:span 3;text-align:center;color:var(--text-muted);padding:15px;">Загрузка...</div></div>
@@ -4724,7 +4725,7 @@
     <div class="modal-box">
         <span class="close-modal" onclick="window.closeDepositModal()">&times;</span>
         <h3 class="modal-title">Заявка на пополнение</h3>
-        <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px;">Укажи количество каждого выбранного брейнрота</div>
+        <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px;">Стоимость выбранных брейнротов после подтверждения поступит монетами на баланс. Самих брейнротов в инвентаре не будет.</div>
         <div id="dep-selected" style="max-height:220px;overflow-y:auto;margin-bottom:12px;"></div>
         <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;margin:8px 0 12px"><select id="dep-add-item" style="min-width:0;background:var(--bg-input);color:var(--text-main);border:1px solid var(--border);border-radius:9px;padding:10px"></select><button class="btn" style="padding:8px 12px" onclick="window.addDepositItem()">+ Добавить</button></div>
         <div style="font-size:12px;text-align:center;margin-bottom:10px;" id="dep-summary"></div>
@@ -7256,9 +7257,19 @@
             document.getElementById('ref-link').textContent = info.invite_link;
             const withdrawBtn = document.getElementById('ref-withdraw-btn');
             const withdrawHint = document.getElementById('ref-withdraw-hint');
+            const depositGate = document.getElementById('ref-deposit-requirement');
+            if (depositGate) {
+                const have = Number(info.ref_deposit_value || 0);
+                const need = Number(info.ref_deposit_required || 0);
+                const left = Number(info.ref_deposit_remaining || 0);
+                depositGate.textContent = left > 0
+                    ? `Для вывода сначала пополните брейнротами минимум на ${window.formatNum(need)} монет (2 Garama). Подтверждено: ${window.formatNum(have)}. Осталось: ${window.formatNum(left)}.`
+                    : `Условие пополнения выполнено: ${window.formatNum(have)} / ${window.formatNum(need)} монет.`;
+            }
             if (withdrawBtn) withdrawBtn.disabled = !info.ref_can_withdraw;
             if (withdrawHint) {
-                if ((info.ref_pending_earnings||0) <= 0) withdrawHint.textContent = 'Когда рефералы принесут монеты, они появятся здесь.';
+                if (Number(info.ref_deposit_remaining || 0) > 0) withdrawHint.textContent = 'Вывод станет доступен после подтверждения пополнений на сумму двух Garama.';
+                else if ((info.ref_pending_earnings||0) <= 0) withdrawHint.textContent = 'Когда рефералы принесут монеты, они появятся здесь.';
                 else if (info.ref_can_withdraw) withdrawHint.textContent = 'Средства готовы к выводу. Нажми кнопку, чтобы перевести их на баланс.';
                 else withdrawHint.textContent = 'Следующий вывод: ' + new Date(info.ref_next_withdrawal_at).toLocaleString('ru-RU') + '. Вывод доступен раз в 3 дня.';
             }
@@ -8193,7 +8204,9 @@
                     <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;">
                         <b>${window.escapeHtml(d.nick)}</b><span style="color:${sc}">${st}</span>
                     </div>
-                    <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;">ID: ${window.escapeHtml(d.user_uid)} • ${(d.items||[{item_name:d.item_name,item_price:d.item_price,quantity:1}]).map(i=>`${window.escapeHtml(i.item_name)} ×${Number(i.quantity||1)} (${window.formatNum(i.item_price)})`).join(', ')}</div>${d.promo_code?`<div style="font-size:11px;color:var(--accent-gold);margin-bottom:6px">Промокод: ${window.escapeHtml(d.promo_code)}</div>`:''}
+                    <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;">ID: ${window.escapeHtml(d.user_uid)} • ${(d.items||[{item_name:d.item_name,item_price:d.item_price,quantity:1}]).map(i=>`${window.escapeHtml(i.item_name)} ×${Number(i.quantity||1)} (${window.formatNum(i.item_price)})`).join(', ')}</div>
+                    <div style="font-size:11px;color:var(--accent-green);margin-bottom:6px;">К начислению на баланс: ${window.formatNum(d.converted_to_coins ? (d.credited_coins || 0) : (Number(d.base_value || 0) + Math.floor(Number(d.base_value || 0) * Number(d.promo_reward || 0) / 100)))} монет${d.converted_to_coins?' (уже начислено)':''}</div>
+                    ${d.promo_code?`<div style="font-size:11px;color:var(--accent-gold);margin-bottom:6px">Промокод: ${window.escapeHtml(d.promo_code)} • бонус +${Number(d.promo_reward||0)}%</div>`:''}
                     ${sched}
                     <div style="display:flex;gap:6px;flex-wrap:wrap; margin-top:8px;">
                         <button class="btn small" onclick="window.adminScheduleDeposit('${window.escapeHtml(d.id)}')">Запланировать</button>
@@ -8346,7 +8359,12 @@
         const items=Object.entries(depSelection).filter(([id,q])=>STATE.items[id]&&Number(q)>0).map(([item_id,quantity])=>({item_id,quantity:Number(quantity)}));
         if(!items.length)return window.notify({type:'warning',message:'Выберите брейнротов'});
         const promo_code=document.getElementById('dep-promo').value.trim().toUpperCase();
-        try{const r=await window.apiCall('/api/deposit/request','POST',{items,nick,promo_code});window.notify({type:'success',message:`Заявка ${r.request_id} отправлена (${r.items_count} шт.)`});depSelection={};window.closeDepositModal();await window.loadDepositInfo();}
+        try{
+            const r=await window.apiCall('/api/deposit/request','POST',{items,nick,promo_code});
+            const estimate = Number(r.expected_coins || r.base_value || 0);
+            window.notify({type:'success',message:`Заявка ${r.request_id} отправлена. После подтверждения: примерно ${window.formatNum(estimate)} монет на баланс${r.promo_reward?` (бонус промокода +${r.promo_reward}%)`:''}.`});
+            depSelection={};window.closeDepositModal();await window.loadDepositInfo();
+        }
         catch(e){window.notify({type:'error',message:e.message});}
     };
 
