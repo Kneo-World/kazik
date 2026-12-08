@@ -276,6 +276,36 @@ def get_garama_price() -> int:
     except Exception:
         return 1
 
+def get_user_qualifying_deposit_value(uid: str, data: dict | None = None) -> int:
+    """Approved brainrot deposits count toward referral cash-out eligibility.
+
+    Current requests are stored in deposit_total_value atomically. Older approved
+    requests are added from the request history so prior deposits are not lost.
+    """
+    data = data or get_user_data(uid) or _default_user()
+    total = int(data.get("deposit_total_value", 0) or 0)
+    processed = data.get("processed_deposit_requests", {}) or {}
+    if not FIREBASE_OK:
+        return total
+    try:
+        all_requests = fbdb.reference("deposit_requests").get() or {}
+        for rid, req in all_requests.items():
+            if not isinstance(req, dict) or str(req.get("user_uid") or "") != str(uid):
+                continue
+            if req.get("status") != "approved" or str(rid) in processed:
+                continue
+            if req.get("cancelled"):
+                continue
+            saved_value = int(req.get("base_value", 0) or 0)
+            if saved_value <= 0:
+                rows = req.get("items") or [{"item_price": req.get("item_price", 0), "quantity": 1}]
+                saved_value = sum(max(0, int(row.get("item_price", 0) or 0)) * max(1, int(row.get("quantity", 1) or 1)) for row in rows if isinstance(row, dict))
+            total += saved_value
+    except Exception:
+        log.exception("Could not read legacy deposit history for uid=%s", uid)
+    return total
+
+
 def get_depositable_ids() -> set:
     garama_price = get_garama_price()
     fallback = {i["id"] for i in get_items_dict().values() if int(i.get("price", 0)) >= garama_price}
@@ -332,11 +362,12 @@ def _default_user() -> dict:
         "invited_by": "", "ref_earnings": 0,
         "ref_pending_earnings": 0, "ref_last_withdrawal_at": 0,
         "ref_earnings_by_user": {},
+        "deposit_total_value": 0, "processed_deposit_requests": {},
         "medals": {}, "medals_hidden": False,
         "stats": {
             "casesOpened": 0, "itemsSold": 0, "upgradeSuccess": 0, "upgradeFail": 0,
             "totalEarned": 0, "donationsTotal": 0, "starsSpent": 0, "uniqueCollected": [],
-            "coinsLost": 0, "coinsReferralEarned": 0,
+            "coinsLost": 0, "coinsReferralEarned": 0, "depositCount": 0,
         },
         "themes": {"dark": True}, "theme": "dark", "referrals": 0,
         "created_promos": {},
@@ -1735,13 +1766,20 @@ async def api_referral_info(user=Depends(current_user)):
     now_ms = int(time.time() * 1000)
     last_withdrawal = int(data.get("ref_last_withdrawal_at", 0) or 0)
     next_withdrawal = last_withdrawal + REFERRAL_WITHDRAW_COOLDOWN_MS if last_withdrawal else 0
+    deposit_value = get_user_qualifying_deposit_value(uid, data)
+    deposit_required = get_garama_price() * 2
+    deposit_remaining = max(0, deposit_required - deposit_value)
+    cooldown_ready = not next_withdrawal or now_ms >= next_withdrawal
     return {
         "referrals": invited, "level": lvl, "next_level": next_lvl,
         "ref_earnings": int(data.get("ref_earnings", 0) or 0),
         "ref_pending_earnings": int(data.get("ref_pending_earnings", 0) or 0),
         "ref_last_withdrawal_at": last_withdrawal,
         "ref_next_withdrawal_at": next_withdrawal,
-        "ref_can_withdraw": bool(int(data.get("ref_pending_earnings", 0) or 0) > 0 and (not next_withdrawal or now_ms >= next_withdrawal)),
+        "ref_deposit_value": deposit_value,
+        "ref_deposit_required": deposit_required,
+        "ref_deposit_remaining": deposit_remaining,
+        "ref_can_withdraw": bool(int(data.get("ref_pending_earnings", 0) or 0) > 0 and deposit_remaining <= 0 and cooldown_ready),
         "invitees": invited_players,
         "levels": REFERRAL_LEVELS,
         "my_promos": my_promo_list,
@@ -1755,11 +1793,19 @@ async def api_referral_withdraw(user=Depends(current_user)):
         raise HTTPException(503, "Реферальная система временно недоступна")
     uid = str(user["id"])
     now_ms = int(time.time() * 1000)
+    deposit_required = get_garama_price() * 2
+    starting_data = get_user_data(uid)
+    deposited_value = get_user_qualifying_deposit_value(uid, starting_data)
     result = {"ok": False, "amount": 0, "next_withdrawal_at": 0, "error": "Нет монет для вывода"}
     def upd(d):
         pending = int(d.get("ref_pending_earnings", 0) or 0)
         last = int(d.get("ref_last_withdrawal_at", 0) or 0)
         next_at = last + REFERRAL_WITHDRAW_COOLDOWN_MS if last else 0
+        deposited = deposited_value
+        if deposited < deposit_required:
+            result["error"] = f"Для вывода сначала пополните аккаунт брейнротами на сумму не менее {deposit_required} монет (стоимость двух Garama). Сейчас подтверждено: {deposited}."
+            result["next_withdrawal_at"] = next_at
+            return None
         if pending <= 0:
             result["error"] = "Пока нет заработанных реферальных монет"
             result["next_withdrawal_at"] = next_at
@@ -2010,7 +2056,7 @@ def validate_deposit_promo(code: str, uid: str) -> dict | None:
     if not code: return None
     if not FIREBASE_OK: raise ValueError("База данных временно недоступна")
     promo = fbdb.reference(f"promos/{code}").get()
-    if not isinstance(promo, dict) or promo.get("type") not in ("deposit", "topup"): raise ValueError("Промокод не подходит для пополнения брейнротами")
+    if not isinstance(promo, dict) or promo.get("type") != "deposit": raise ValueError("Этот промокод не подходит для пополнения брейнротами")
     now_ms = int(time.time() * 1000)
     exp = int(promo.get("expiresAt", 0) or 0)
     if exp and exp <= now_ms: raise ValueError("Срок действия промокода истёк")
@@ -2054,15 +2100,20 @@ async def api_deposit_request(request: Request, user=Depends(current_user)):
         try: promo = validate_deposit_promo(promo_code, uid)
         except ValueError as e: raise HTTPException(400, str(e))
     rid = "dp_" + uuid.uuid4().hex[:10]
+    base_value = sum(int(x["item_price"]) * int(x["quantity"]) for x in selected)
+    promo_pct = int(promo["reward"]) if promo else 0
+    expected_bonus = int(base_value * promo_pct / 100)
     fbdb.reference(f"deposit_requests/{rid}").set({
         "id": rid, "user_uid": uid, "nick": nick, "items": selected,
         "item_id": selected[0]["item_id"], "item_name": selected[0]["item_name"],
-        "item_price": selected[0]["item_price"], "promo_code": promo_code,
-        "promo_reward": int(promo["reward"]) if promo else 0,
+        "item_price": selected[0]["item_price"], "base_value": base_value,
+        "promo_code": promo_code, "promo_reward": promo_pct,
         "status": "pending", "scheduled_at": 0,
         "created_at": int(time.time() * 1000), "comment": "",
     })
-    return {"ok": True, "request_id": rid, "items_count": sum(x["quantity"] for x in selected)}
+    return {"ok": True, "request_id": rid, "items_count": sum(x["quantity"] for x in selected),
+            "base_value": base_value, "expected_bonus": expected_bonus,
+            "expected_coins": base_value + expected_bonus, "promo_reward": promo_pct}
 
 @app.get("/api/deposit/my_requests")
 async def api_deposit_my(user=Depends(current_user)):
@@ -2677,60 +2728,107 @@ async def admin_deposit_update(request: Request, user=Depends(require_admin)):
     
     if status == "approved" and req.get("status") != "approved":
         target_uid = str(req["user_uid"])
-        items_dict = get_items_dict()
-        rows = req.get("items") or [{"item_id": req.get("item_id"), "quantity": 1}]
+        rows = req.get("items") or [{"item_id": req.get("item_id"), "item_price": req.get("item_price", 0), "quantity": 1}]
         base_value = 0
-        to_give = []
+        item_count = 0
         for row in rows:
-            item_id = str(row.get("item_id", ""))
-            if item_id not in items_dict: raise HTTPException(400, f"Предмет {item_id} не найден на сайте")
             quantity = max(1, min(100, int(row.get("quantity", 1) or 1)))
-            base_value += int(items_dict[item_id].get("price", 0)) * quantity
-            to_give.extend([items_dict[item_id]] * quantity)
-        if len(to_give) > 200: raise HTTPException(400, "Слишком много предметов в одной заявке")
+            # Use the price captured when the user submitted the request.
+            item_price = int(row.get("item_price", 0) or 0)
+            if item_price <= 0:
+                current_item = get_items_dict().get(str(row.get("item_id", "")))
+                if not current_item:
+                    raise HTTPException(400, f"Предмет {row.get('item_id', '')} не найден")
+                item_price = int(current_item.get("price", 0) or 0)
+            base_value += item_price * quantity
+            item_count += quantity
+        if base_value <= 0:
+            raise HTTPException(400, "Не удалось рассчитать стоимость пополнения")
+        if item_count > 200:
+            raise HTTPException(400, "Слишком много предметов в одной заявке")
+
         promo_code = str(req.get("promo_code") or "").strip().upper()
         promo_reward = 0
         promo_ref = None
+        claim_ok = {"ok": False, "reward": 0}
         if promo_code:
             try:
                 promo_ref = fbdb.reference(f"promos/{promo_code}")
                 now_ms = int(time.time() * 1000)
-                claim_ok = {"ok": False, "reward": 0}
                 def claim(current):
-                    if not isinstance(current, dict) or current.get("type") not in ("deposit", "topup"): return None
+                    if not isinstance(current, dict) or current.get("type") != "deposit":
+                        return None
                     exp = int(current.get("expiresAt", 0) or 0)
-                    if exp and exp <= now_ms: return None
+                    if exp and exp <= now_ms:
+                        return None
                     claimed = current.setdefault("claimed_users", {})
-                    if claimed.get(target_uid): return None
+                    previous = claimed.get(target_uid)
+                    # A retry of the same admin approval must reuse the same claim.
+                    if isinstance(previous, dict) and str(previous.get("request_id")) == rid:
+                        claim_ok.update({"ok": True, "reward": int(current.get("reward", 0) or 0)})
+                        return current
+                    if previous:
+                        return None
                     mx, used = int(current.get("max_uses", 0) or 0), int(current.get("used", 0) or 0)
-                    if mx > 0 and used >= mx: return None
+                    if mx > 0 and used >= mx:
+                        return None
                     reward = int(current.get("reward", 0) or 0)
-                    if reward != int(req.get("promo_reward", 0) or 0) or not 1 <= reward <= 1000: return None
+                    if reward != int(req.get("promo_reward", 0) or 0) or not 1 <= reward <= 1000:
+                        return None
                     claimed[target_uid] = {"claimedAt": now_ms, "request_id": rid}
                     current["used"] = used + 1
                     claim_ok.update({"ok": True, "reward": reward})
                     return current
                 promo_ref.transaction(claim)
-                if claim_ok["ok"]: promo_reward = claim_ok["reward"]
-            except Exception: log.exception("Deposit promo claim failed for %s", rid)
-        if promo_code and promo_reward:
-            total_coins = base_value + int(base_value * promo_reward / 100)
-            def credit(d):
-                d["balance"] = int(d.get("balance", 0)) + total_coins
-                d.setdefault("stats", {})["totalEarned"] = int(d.setdefault("stats", {}).get("totalEarned", 0)) + total_coins
-                d.setdefault("used_promos", {})[promo_code] = True
+                if claim_ok["ok"]:
+                    promo_reward = int(claim_ok["reward"])
+                else:
+                    log.warning("Deposit promo %s unavailable at approval for request %s; crediting base amount", promo_code, rid)
+            except Exception:
+                log.exception("Deposit promo claim failed for %s", rid)
+
+        promo_bonus = int(base_value * promo_reward / 100) if promo_reward else 0
+        total_coins = base_value + promo_bonus
+        applied = {"ok": False, "already": False}
+        def credit(d):
+            processed = d.setdefault("processed_deposit_requests", {})
+            if rid in processed:
+                prior = processed.get(rid) or {}
+                applied.update({"already": True, "credited": int(prior.get("credited_coins", total_coins)),
+                                "base_value": int(prior.get("base_value", base_value)),
+                                "promo_reward": int(prior.get("promo_reward_applied", promo_reward))})
                 return d
-            if not atomic_update(target_uid, credit):
-                raise HTTPException(400, "Не удалось начислить монеты")
-            req_ref.update({"converted_to_coins": True, "credited_coins": total_coins, "promo_reward_applied": promo_reward})
-        else:
-            def upd(d):
-                inv = d.setdefault("inventory", {})
-                for item in to_give:
-                    new_item = make_inv_item(item)
-                    inv[new_item["uid"]] = new_item
-                return d
-            if not atomic_update(target_uid, upd): raise HTTPException(400, "Ошибка выдачи предметов игроку")
+            d["balance"] = int(d.get("balance", 0) or 0) + total_coins
+            d["deposit_total_value"] = int(d.get("deposit_total_value", 0) or 0) + base_value
+            d.setdefault("stats", {})["totalEarned"] = int(d.setdefault("stats", {}).get("totalEarned", 0) or 0) + total_coins
+            d["stats"]["depositCount"] = int(d["stats"].get("depositCount", 0) or 0) + 1
+            processed[rid] = {"base_value": base_value, "credited_coins": total_coins,
+                              "promo_reward_applied": promo_reward, "created_at": int(time.time() * 1000)}
+            applied.update({"ok": True, "credited": total_coins, "base_value": base_value,
+                            "promo_reward": promo_reward})
+            return d
+        update_ok = atomic_update(target_uid, credit)
+        if not update_ok or not (applied["ok"] or applied["already"]):
+            if promo_ref is not None and claim_ok["ok"]:
+                def rollback(current):
+                    if not isinstance(current, dict): return current
+                    claimed = current.setdefault("claimed_users", {})
+                    record = claimed.get(target_uid)
+                    if isinstance(record, dict) and str(record.get("request_id")) == rid:
+                        claimed.pop(target_uid, None)
+                        current["used"] = max(0, int(current.get("used", 0) or 0) - 1)
+                    return current
+                try: promo_ref.transaction(rollback)
+                except Exception: log.exception("Failed to rollback deposit promo claim for %s", rid)
+            raise HTTPException(400, "Не удалось начислить монеты на баланс")
+
+        credited = int(applied.get("credited", total_coins))
+        used_base_value = int(applied.get("base_value", base_value))
+        used_promo_reward = int(applied.get("promo_reward", promo_reward))
+        req_ref.update({"converted_to_coins": True, "credited_coins": credited,
+                        "base_value": used_base_value, "promo_reward_applied": used_promo_reward,
+                        "promo_bonus_coins": max(0, credited - used_base_value),
+                        "processed_at": int(time.time() * 1000)})
 
     update_data = {"status": status, "comment": comment}
     if status == "scheduled":
