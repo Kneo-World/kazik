@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import CommandStart
+from aiogram.exceptions import TelegramForbiddenError
 from aiogram.types import LabeledPrice, BufferedInputFile
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -600,6 +601,7 @@ def build_bot_keyboard(buttons: list, webapp_url: str = ""):
 async def on_message(message: types.Message):
     if not message.text:
         return
+    log.info("Telegram /start received: chat_id=%s user_id=%s", message.chat.id, message.from_user.id if message.from_user else "unknown")
     try:
         await message.bot.send_chat_action(message.chat.id, action="typing")
     except Exception:
@@ -627,7 +629,11 @@ async def on_message(message: types.Message):
         except Exception:
             log.exception("Welcome photo failed; sending text instead (photo_url=%s)", photo[:180])
 
-    await message.answer(greeting[:4096], parse_mode="HTML", reply_markup=keyboard)
+    try:
+        await message.answer(greeting[:4096], parse_mode="HTML", reply_markup=keyboard)
+    except Exception:
+        log.exception("Telegram /start reply failed; retrying without formatting/buttons")
+        await message.answer(greeting[:4096])
 
 async def send_request_notice(uid: str, request_type: str, scheduled_at: int, changed: bool = False):
     if not bot or not uid or not scheduled_at: return
@@ -850,30 +856,16 @@ async def lifespan(app: FastAPI):
     polling_task = None
     reminder_task = None
     if bot:
-        webhook_base = WEBHOOK_URL or RENDER_URL
-        if webhook_base:
-            try:
-                await bot.set_webhook(f"{webhook_base}/webhook/tg", allowed_updates=dp.resolve_used_update_types(), drop_pending_updates=False)
-                log.info("Telegram webhook configured: %s/webhook/tg", webhook_base)
-                webhook_info = await bot.get_webhook_info()
-                log.info(
-                    "Telegram webhook status: url=%s pending=%s last_error=%s",
-                    webhook_info.url,
-                    webhook_info.pending_update_count,
-                    webhook_info.last_error_message or "none",
-                )
-            except Exception:
-                log.exception("Webhook setup failed; falling back to long polling")
-                try:
-                    await bot.delete_webhook(drop_pending_updates=False)
-                    polling_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
-                except Exception: log.exception("Could not start Telegram polling")
-        else:
-            try:
-                await bot.delete_webhook(drop_pending_updates=False)
-                polling_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
-                log.info("Telegram long polling started")
-            except Exception: log.exception("Could not start Telegram polling")
+        # Render runs one web process for this service. Long polling is more reliable here
+        # than a webhook whose URL/proxy configuration can silently stop delivering updates.
+        try:
+            await bot.delete_webhook(drop_pending_updates=False)
+            polling_task = asyncio.create_task(
+                dp.start_polling(bot, handle_signals=False, allowed_updates=dp.resolve_used_update_types())
+            )
+            log.info("Telegram long polling started; webhook disabled; allowed_updates=%s", dp.resolve_used_update_types())
+        except Exception:
+            log.exception("Could not start Telegram long polling")
         reminder_task = asyncio.create_task(schedule_reminder_loop())
     else:
         log.error("BOT_TOKEN is missing: Telegram bot is disabled")
@@ -1257,6 +1249,8 @@ async def api_upgrade(request: Request, user=Depends(current_user)):
         target["id"] = base_target_id
         target["mutation_id"] = mutation_id
         target["mutation_name"] = str(mutation.get("name", "Мутация"))
+        target["mutation_icon"] = str(mutation.get("mutation_icon") or EVENT_TYPES.get(str(mutation.get("mutation_type_id", "")), {}).get("img", ""))
+        target["mutation_color"] = str(mutation.get("mutation_color") or EVENT_TYPES.get(str(mutation.get("mutation_type_id", "")), {}).get("color", ""))
         target["name"] = f"{target['name']} · {target['mutation_name']}"
         target["img"] = str(mutation.get("img") or target.get("img", ""))
         target["price"] = max(1, int(mutation.get("price") or round(int(target.get("price", 1)) * float(mutation.get("price_multiplier", 1.0)))))
@@ -2044,10 +2038,18 @@ async def admin_create_item(request: Request, user=Depends(require_admin)):
     emoji = str(body.get("emoji", "🧠"))[:8]
     if is_mutation:
         base_id = str(body.get("base_item_id", ""))
+        mutation_type_id = str(body.get("mutation_type_id", "")).strip().lower()
         if base_id not in get_items_dict(): raise HTTPException(400, "Выберите исходного брейнрота")
-        fbdb.reference(f"meta/mutations/{iid}").set({"name": name, "img": img, "price": price, "rarity": rarity, "emoji": emoji})
+        if mutation_type_id not in EVENT_TYPES: raise HTTPException(400, "Выберите тип мутации для значка")
+        mutation_type = EVENT_TYPES[mutation_type_id]
+        fbdb.reference(f"meta/mutations/{iid}").set({
+            "name": name, "img": img, "price": price, "rarity": rarity, "emoji": emoji,
+            "mutation_type_id": mutation_type_id,
+            "mutation_icon": mutation_type["img"],
+            "mutation_color": mutation_type["color"],
+        })
         fbdb.reference(f"meta/item_mutations/{base_id}/{iid}").set(True)
-        return {"ok": True, "id": iid, "is_mutation": True, "base_item_id": base_id}
+        return {"ok": True, "id": iid, "is_mutation": True, "base_item_id": base_id, "mutation_type_id": mutation_type_id}
     fbdb.reference(f"meta/items_extra/{iid}").set({"name": name, "price": price, "rarity": rarity, "img": img, "emoji": emoji})
     return {"ok": True, "id": iid, "is_mutation": False}
 
@@ -2727,6 +2729,9 @@ async def admin_bot_broadcast(request: Request, user=Depends(require_admin)):
             else:
                 await bot.send_message(int(uid), message_text, parse_mode="HTML", reply_markup=keyboard, disable_web_page_preview=True)
             sent += 1
+        except TelegramForbiddenError:
+            failed += 1
+            log.info("Broadcast skipped uid=%s: user has not started the bot or has blocked it", uid)
         except Exception:
             failed += 1
             log.warning("Broadcast failed for uid=%s", uid, exc_info=True)
