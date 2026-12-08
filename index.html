@@ -3051,6 +3051,9 @@
             display: flex;
             animation: fadeIn 0.2s;
         }
+        /* Описание медали должно быть выше профиля и любых его внутренних слоёв. */
+        #medal-modal { z-index: 10020; isolation: isolate; }
+        #medal-modal .modal-box { position: relative; z-index: 10021; }
 
         .modal-box {
             background: var(--bg-card);
@@ -4188,6 +4191,7 @@
         <button class="admin-tab" data-tab="deposits" onclick="window.adminTab('deposits')"><i class="fa-solid fa-money-bill-wave"></i> Заявки пополн.</button>
         <button class="admin-tab" data-tab="settings" onclick="window.adminTab('settings')"><i class="fa-solid fa-gear"></i> Настройки</button>
         <button class="admin-tab" data-tab="stats" onclick="window.adminTab('stats')"><i class="fa-solid fa-chart-line"></i> Статы</button>
+    <button class="admin-tab" data-tab="bot" onclick="window.adminTab('bot')"><i class="fa-brands fa-telegram"></i> Telegram-бот</button>
     </div>
 
     <!-- Вкладка: Ивенты -->
@@ -4235,23 +4239,19 @@
                 <input type="text" id="admin-new-item-img" placeholder="assets/brainrots/file.webp">
                 <label>Эмодзи (если фото нет)</label>
                 <input type="text" id="admin-new-item-emoji" value="🧠">
+                <label style="display:flex;align-items:center;gap:9px;margin-top:8px;"><input type="checkbox" id="admin-new-item-is-mutation" onchange="window.toggleNewItemMutationFields()" style="width:18px;height:18px;"> Это мутация существующего брейнрота</label>
+                <div id="admin-new-item-mutation-fields" style="display:none;padding:10px;border:1px solid var(--accent-gold);border-radius:12px;background:rgba(251,191,36,.05);">
+                    <label>Исходный брейнрот</label><select id="admin-new-item-base"></select>
+                    <div style="font-size:10px;color:var(--text-muted);line-height:1.4;">Создаст вариант выбранного брейнрота с отдельной картинкой и указанной выше ценой. Цена не умножается автоматически.</div>
+                </div>
                 <button class="btn gold" onclick="window.adminCreateItem()">СОЗДАТЬ</button>
             </div>
         </div>
         <div class="admin-card">
-            <div class="admin-card-title">Мутации</div>
-            <div class="admin-form">
-                <label>ID мутации</label><input id="admin-mutation-id" placeholder="gold">
-                <label>Название</label><input id="admin-mutation-name" placeholder="Gold">
-                <label>Путь к иконке / фото</label><input id="admin-mutation-img" placeholder="assets/mutations/gold.webp">
-                <label>Множитель цены (если цена ниже 1)</label><input type="number" id="admin-mutation-mult" value="2" min="0.1" step="0.1">
-                <label>Фиксированная цена (0 = считать по множителю)</label><input type="number" id="admin-mutation-price" value="0" min="0">
-                <button class="btn gold" onclick="window.adminCreateMutation()">СОЗДАТЬ МУТАЦИЮ</button>
-                <label>Назначить мутацию брейнроту</label><select id="admin-mutation-item"></select>
-                <select id="admin-mutation-choice"></select>
-                <button class="btn" onclick="window.adminAssignMutation()">НАЗНАЧИТЬ</button>
-                <div id="admin-mutation-list" style="font-size:11px;color:var(--text-muted);margin-top:8px"></div>
-            </div>
+            <div class="admin-card-title">Созданные мутации</div>
+            <div style="font-size:10px;color:var(--text-muted);margin-bottom:8px;">Новые варианты создаются в форме выше: включи «Это мутация существующего брейнрота» и выбери исходный предмет. Цена задаётся вручную.</div>
+            <div id="admin-mutation-list" style="font-size:11px;color:var(--text-muted);margin-top:8px">Загрузка...</div>
+            <div id="admin-mutation-item" style="display:none"></div><div id="admin-mutation-choice" style="display:none"></div>
         </div>
         <div class="admin-card">
             <div class="admin-card-title">Настройка (Цена / Редкость / Удаление)</div>
@@ -4373,11 +4373,12 @@
                 <label>Тип промокода</label>
                 <select id="admin-promo-type" onchange="window.updateAdminPromoType()">
                     <option value="coins">Монеты</option>
-                    <option value="topup">Бонус к пополнению (%)</option>
+                    <option value="topup">Бонус к пополнению звёздами (%)</option>
+                    <option value="deposit">Монеты вместо брейнротов + бонус (%)</option>
                 </select>
                 <label id="admin-promo-reward-label">Награда (монет)</label>
                 <input type="number" id="admin-promo-reward" value="100" min="1">
-                <label>Максимум использований (0 = безлимит только для бонуса пополнения)</label>
+                <label>Максимум использований (0 = безлимит для бонусных промокодов)</label>
                 <input type="number" id="admin-promo-max" value="100" min="0">
                 <button class="btn" onclick="window.adminCreatePromo()">СОЗДАТЬ</button>
             </div>
@@ -4512,6 +4513,28 @@
     </div>
 
     <!-- Вкладка: Статы -->
+    <div class="admin-panel" data-panel="bot">
+        <div class="admin-card"><div class="admin-card-title">Приветствие бота /start</div>
+            <div class="admin-form">
+                <label>Текст (HTML: &lt;b&gt;жирный&lt;/b&gt;, &lt;i&gt;курсив&lt;/i&gt;, &lt;u&gt;подчёркнутый&lt;/u&gt;)</label>
+                <textarea id="admin-bot-welcome" rows="6" placeholder="🧠 Добро пожаловать!"></textarea>
+                <label>Фото по ссылке (необязательно)</label><input id="admin-bot-welcome-photo" placeholder="https://.../welcome.jpg">
+                <label>Inline-кнопки (по одной на строку: Название | URL | url или webapp)</label>
+                <textarea id="admin-bot-welcome-buttons" rows="4" placeholder="🎮 Открыть игру | https://example.com | webapp"></textarea>
+                <button class="btn gold" onclick="window.adminSaveBotWelcome()">СОХРАНИТЬ ПРИВЕТСТВИЕ</button>
+            </div>
+        </div>
+        <div class="admin-card"><div class="admin-card-title">Рассылка всем пользователям</div>
+            <div class="admin-form">
+                <label>Текст сообщения (HTML поддерживается)</label><textarea id="admin-bot-broadcast-text" rows="5" placeholder="📢 Важная новость..."></textarea>
+                <label>Фото по ссылке (необязательно)</label><input id="admin-bot-broadcast-photo" placeholder="https://.../image.jpg">
+                <label>Inline-кнопки (Название | URL | url или webapp, каждая с новой строки)</label><textarea id="admin-bot-broadcast-buttons" rows="4" placeholder="Открыть игру | https://example.com | webapp"></textarea>
+                <button class="btn gold" onclick="window.adminSendBotBroadcast()">ОТПРАВИТЬ РАССЫЛКУ</button>
+                <div style="font-size:10px;color:var(--text-muted);">Рассылка отправляется пользователям, которые уже запускали бота. Telegram может ограничивать частоту массовых сообщений.</div>
+            </div>
+        </div>
+    </div>
+
     <div class="admin-panel" data-panel="stats">
         <div id="admin-stats-content"><div style="text-align:center; padding:20px; color:var(--text-muted);">Загрузка...</div></div>
     </div>
@@ -5699,6 +5722,7 @@
         name.textContent = m.name;
         desc.textContent = m.description || 'Описание отсутствует.';
         
+        modal.style.zIndex='10020';
         modal.classList.add('active');
         window.haptic('light');
     };
@@ -6684,16 +6708,17 @@
                 rl.innerHTML = '<div style="text-align:center;color:var(--text-muted);padding:12px;font-size:12px;">Заявок нет</div>';
             } else {
                 rl.innerHTML = rres.requests.sort((a, b) => b.created_at - a.created_at).map(r => {
-                    const sc = r.status === 'pending' ? 'var(--accent-gold)' : r.status === 'approved' ? 'var(--accent-green)' : 'var(--accent-red)';
+                    const sc = r.status === 'pending' ? 'var(--accent-gold)' : r.status === 'approved' ? 'var(--accent-green)' : r.status === 'scheduled' ? 'var(--accent-blue)' : 'var(--accent-red)';
                     const st = { pending: 'Ожидает', approved: 'Одобрено', rejected: 'Отклонено', scheduled: 'Запланировано' }[r.status] || r.status;
-                    const sched = r.scheduled_at ? `<div style="font-size:11px;color:var(--accent-blue);margin-top:4px;">Выдача: ${new Date(r.scheduled_at).toLocaleString('ru-RU')}</div>` : '';
+                    const sched = r.scheduled_at ? `<div style="font-size:11px;color:var(--accent-blue);margin-top:4px;">Время: ${new Date(r.scheduled_at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv'})} (Киев)</div>` : '';
+                    const coinCredit = r.converted_to_coins ? `<div class="item" style="color:var(--accent-green);font-weight:900">💰 Вместо брейнротов начислено ${window.formatNum(r.credited_coins||0)} монет${r.promo_reward_applied?` (+${r.promo_reward_applied}%)`:''}</div>` : '';
                     
                     const cancelBtn = (r.status === 'pending') ? 
                         `<button class="btn small red" style="margin-left:auto; padding:4px 8px; font-size:10px;" onclick="window.cancelMyDeposit('${r.id}')">Отменить</button>` : '';
 
                     return `<div class="admin-drop-row" style="align-items: flex-start;"><div class="meta"><div class="nick" style="display:flex; justify-content:space-between;">Ник: ${window.escapeHtml(r.nick)} ${cancelBtn}</div>
                         <div class="item">${(r.items||[{item_name:r.item_name,item_price:r.item_price,quantity:1}]).map(i=>`${window.escapeHtml(i.item_name)} ×${Number(i.quantity||1)} (${window.formatNum(i.item_price)})`).join(', ')}</div>${r.promo_code?`<div class="item" style="color:var(--accent-gold)">Промокод: ${window.escapeHtml(r.promo_code)}</div>`:''}
-                        <div class="item" style="color:${sc};font-weight:800;">${st}</div>${sched}</div></div>`;
+                        <div class="item" style="color:${sc};font-weight:800;">${st}</div>${coinCredit}${sched}</div></div>`;
                 }).join('');
             }
         } catch (err) {
@@ -7291,6 +7316,7 @@
         if (name === 'medals') window.loadAdminMedalsList();
         if (name === 'withdrawals') window.loadAdminWithdrawals();
         if (name === 'deposits') window.loadAdminDeposits();
+        if (name === 'bot') window.loadAdminBotConfig();
         if (name === 'settings') window.loadAdminConfig();
     };
 
@@ -7391,14 +7417,23 @@
         }
     };
 
+    window.toggleNewItemMutationFields = function(){
+        const enabled=document.getElementById('admin-new-item-is-mutation')?.checked;
+        const box=document.getElementById('admin-new-item-mutation-fields');if(box)box.style.display=enabled?'block':'none';
+        const sel=document.getElementById('admin-new-item-base');
+        if(sel && !sel.options.length)sel.innerHTML=STATE.itemsArray.map(i=>`<option value="${window.escapeHtml(i.id)}">${window.escapeHtml(i.name)}</option>`).join('');
+    };
     window.adminCreateItem = async function() {
+        const is_mutation=document.getElementById('admin-new-item-is-mutation')?.checked||false;
         const body = {
             id: document.getElementById('admin-new-item-id').value.trim().toLowerCase(),
             name: document.getElementById('admin-new-item-name').value.trim(),
             price: parseInt(document.getElementById('admin-new-item-price').value) || 1,
             rarity: document.getElementById('admin-new-item-rarity').value,
             img: document.getElementById('admin-new-item-img').value.trim(),
-            emoji: document.getElementById('admin-new-item-emoji').value.trim() || '🧠'
+            emoji: document.getElementById('admin-new-item-emoji').value.trim() || '🧠',
+            is_mutation,
+            base_item_id: is_mutation ? document.getElementById('admin-new-item-base').value : ''
         };
         try {
             await window.apiCall('/api/admin/item/create', 'POST', body);
@@ -7665,8 +7700,8 @@
         const type = document.getElementById('admin-promo-type')?.value || 'coins';
         const label = document.getElementById('admin-promo-reward-label');
         const max = document.getElementById('admin-promo-max');
-        if (label) label.textContent = type === 'topup' ? 'Бонус к пополнению (%)' : 'Награда (монет)';
-        if (max) max.min = type === 'topup' ? '0' : '1';
+        if (label) label.textContent = type === 'topup' ? 'Бонус к пополнению звёздами (%)' : (type === 'deposit' ? 'Бонус к пополнению брейнротами (%)' : 'Награда (монет)');
+        if (max) max.min = (type === 'topup' || type === 'deposit') ? '0' : '1';
     };
 
     window.adminCreatePromo = async function() {
@@ -7903,12 +7938,13 @@
     };
 
     window.adminScheduleWithdrawal = async function(id) {
-        const dt = prompt('Дата и время (например: 2025-12-31 18:00):');
-        if (!dt) return;
-        const ts = new Date(dt).getTime();
-        if (isNaN(ts)) return window.notify({ type: 'error', message: 'Неверная дата' });
+        const day = prompt('День вывода по Киеву (ГГГГ-ММ-ДД, например 2026-12-31):');
+        if (!day) return;
+        const clock = prompt('Время вывода по Киеву (ЧЧ:ММ, например 18:00):');
+        if (!clock) return;
+        const scheduled_local = `${day.trim()} ${clock.trim()}`;
         try {
-            await window.apiCall('/api/admin/withdrawal/schedule', 'POST', { id, scheduled_at: ts, comment: '' });
+            await window.apiCall('/api/admin/withdrawal/schedule', 'POST', { id, scheduled_local, comment: '' });
             window.notify({ type: 'success', message: 'Запланировано' });
             await window.loadAdminWithdrawals();
         } catch (err) {
@@ -7969,12 +8005,13 @@
     };
 
     window.adminScheduleDeposit = async function(id) {
-        const dt = prompt('Дата и время (например: 2025-12-31 18:00):');
-        if (!dt) return;
-        const ts = new Date(dt).getTime();
-        if (isNaN(ts)) return window.notify({ type: 'error', message: 'Неверная дата' });
+        const day = prompt('День вывода по Киеву (ГГГГ-ММ-ДД, например 2026-12-31):');
+        if (!day) return;
+        const clock = prompt('Время вывода по Киеву (ЧЧ:ММ, например 18:00):');
+        if (!clock) return;
+        const scheduled_local = `${day.trim()} ${clock.trim()}`;
         try {
-            await window.apiCall('/api/admin/deposit/update', 'POST', { id, status: 'scheduled', scheduled_at: ts, comment: '' });
+            await window.apiCall('/api/admin/deposit/update', 'POST', { id, status: 'scheduled', scheduled_local, comment: '' });
             window.notify({ type: 'success', message: 'Запланировано' });
             await window.loadAdminDeposits();
         } catch (err) {
@@ -7990,6 +8027,24 @@
         } catch (err) {
             window.notify({ type: 'error', message: err.message });
         }
+    };
+
+    window.parseBotButtons = function(raw){
+        return String(raw||'').split('\n').map(line=>line.split('|').map(x=>x.trim())).filter(a=>a.length>=2&&a[0]&&a[1]).map(a=>({text:a[0],url:a[1],type:(a[2]||'url').toLowerCase()==='webapp'?'webapp':'url'}));
+    };
+    window.formatBotButtons = function(rows){return (rows||[]).map(b=>`${b.text} | ${b.url} | ${b.type||'url'}`).join('\n');};
+    window.loadAdminBotConfig = async function(){
+        try{const r=await window.apiCall('/api/admin/bot/config');document.getElementById('admin-bot-welcome').value=r.welcome_text||'';document.getElementById('admin-bot-welcome-photo').value=r.welcome_photo||'';document.getElementById('admin-bot-welcome-buttons').value=window.formatBotButtons(r.welcome_buttons||[]);}catch(e){window.notify({type:'error',message:e.message});}
+    };
+    window.adminSaveBotWelcome = async function(){
+        const body={welcome_text:document.getElementById('admin-bot-welcome').value,welcome_photo:document.getElementById('admin-bot-welcome-photo').value.trim(),welcome_buttons:window.parseBotButtons(document.getElementById('admin-bot-welcome-buttons').value)};
+        try{await window.apiCall('/api/admin/bot/config','POST',body);window.notify({type:'success',message:'Приветствие бота сохранено'});}catch(e){window.notify({type:'error',message:e.message});}
+    };
+    window.adminSendBotBroadcast = async function(){
+        const text=document.getElementById('admin-bot-broadcast-text').value;const photo=document.getElementById('admin-bot-broadcast-photo').value.trim();
+        if(!text.trim()&&!photo)return window.notify({type:'warning',message:'Добавь текст или фото'});
+        if(!confirm('Отправить это сообщение всем пользователям бота?'))return;
+        try{const r=await window.apiCall('/api/admin/bot/broadcast','POST',{text,photo,buttons:window.parseBotButtons(document.getElementById('admin-bot-broadcast-buttons').value)});window.notify({type:'success',message:`Рассылка завершена: отправлено ${r.sent}, ошибок ${r.failed}`});}catch(e){window.notify({type:'error',message:e.message});}
     };
 
     window.loadAdminConfig = async function() {
@@ -8126,11 +8181,11 @@
             const itemSel=document.getElementById('admin-mutation-item'), mutSel=document.getElementById('admin-mutation-choice');
             if(itemSel)itemSel.innerHTML=STATE.itemsArray.map(i=>`<option value="${i.id}">${window.escapeHtml(i.name)}</option>`).join('');
             if(mutSel)mutSel.innerHTML=Object.entries(mutationCatalog).map(([id,m])=>`<option value="${id}">${window.escapeHtml(m.name||id)}</option>`).join('');
-            const list=document.getElementById('admin-mutation-list');if(list)list.innerHTML=Object.entries(mutationCatalog).map(([id,m])=>`<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><img src="${window.escapeHtml(m.img||'')}" style="width:24px;height:24px;object-fit:contain"><span>${window.escapeHtml(m.name||id)} (${id})</span><button class="btn small red" onclick="window.adminDeleteMutation('${id}')">Удалить</button></div>`).join('')||'Мутаций пока нет';
+            const list=document.getElementById('admin-mutation-list');if(list)list.innerHTML=Object.entries(mutationCatalog).map(([id,m])=>`<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><img src="${window.escapeHtml(m.img||'')}" style="width:24px;height:24px;object-fit:contain"><span>${window.escapeHtml(m.name||id)} (${id}) • Цена: <b style="color:var(--accent-gold)">${window.formatNum(m.price||0)}</b></span><button class="btn small red" onclick="window.adminDeleteMutation('${id}')">Удалить</button></div>`).join('')||'Мутаций пока нет';
         }catch(e){console.warn(e);}
     };
     window.adminCreateMutation=async function(){
-        const body={id:document.getElementById('admin-mutation-id').value.trim().toLowerCase(),name:document.getElementById('admin-mutation-name').value.trim(),img:document.getElementById('admin-mutation-img').value.trim(),price_multiplier:Number(document.getElementById('admin-mutation-mult').value)||1,price:Number(document.getElementById('admin-mutation-price').value)||0};
+        const body={id:document.getElementById('admin-mutation-id').value.trim().toLowerCase(),name:document.getElementById('admin-mutation-name').value.trim(),img:document.getElementById('admin-mutation-img').value.trim(),price:Number(document.getElementById('admin-mutation-price').value)||0};
         try{await window.apiCall('/api/admin/mutation/create','POST',body);window.notify({type:'success',message:'Мутация создана'});await window.loadAdminMutations();await window.loadItems();}catch(e){window.notify({type:'error',message:e.message});}
     };
     window.adminAssignMutation=async function(){
