@@ -1,6 +1,6 @@
 import os, json, hmac, hashlib, logging, random, time, re, uuid, math, asyncio
 from contextlib import asynccontextmanager
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from aiogram import Bot, Dispatcher, types
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import LabeledPrice
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -514,8 +515,6 @@ def apply_referral_earnings(loser_uid: str, coins_lost: int):
 
 bot = Bot(token=BOT_TOKEN) if BOT_TOKEN else None
 dp = Dispatcher()
-_start_reply_times: dict[int, float] = {}
-
 DEFAULT_BOT_WELCOME = (
     "🧠 <b>Добро пожаловать в Brainrots Funny!</b>\n\n"
     "🎁 Открывай кейсы и собирай коллекцию брейнротов.\n"
@@ -534,53 +533,119 @@ def get_bot_config() -> dict:
         log.exception("Could not load bot config")
         return {"welcome_text": DEFAULT_BOT_WELCOME, "welcome_photo": "", "welcome_buttons": []}
 
+def _valid_telegram_button_url(raw_url: str, *, webapp: bool = False) -> bool:
+    """Telegram button URLs must be complete absolute URLs; Web Apps require HTTPS."""
+    value = str(raw_url or "").strip()
+    if not value or len(value) > 2048 or any(ch.isspace() or ord(ch) < 32 for ch in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        # Accessing .port validates that the port is numeric and in range.
+        _ = parsed.port
+    except (TypeError, ValueError):
+        return False
+    if parsed.scheme.lower() not in (("https",) if webapp else ("https", "http")):
+        return False
+    if not hostname or parsed.username is not None or parsed.password is not None:
+        return False
+    # Telegram rejects URLs that only contain a scheme or a bare, non-routable host.
+    if "." not in hostname and hostname.lower() != "localhost":
+        return False
+    if webapp and hostname.lower() == "localhost":
+        return False
+    return True
+
+
 def build_bot_keyboard(buttons: list, webapp_url: str = ""):
     rows = []
-    if webapp_url:
-        rows.append([types.InlineKeyboardButton(text="🎮 Открыть игру", web_app=types.WebAppInfo(url=webapp_url))])
-    for item in buttons[:20]:
-        if not isinstance(item, dict): continue
-        label = str(item.get("text") or "Открыть")[:48]
-        url = str(item.get("url") or "").strip()
-        kind = str(item.get("type") or "url")
-        if not label or not url or not url.startswith(("https://", "http://")): continue
+    game_url = str(webapp_url or "").strip()
+    if game_url and _valid_telegram_button_url(game_url, webapp=True):
         try:
-            if kind == "webapp":
+            rows.append([types.InlineKeyboardButton(text="🎮 Открыть игру", web_app=types.WebAppInfo(url=game_url))])
+        except Exception:
+            log.exception("Could not build the main Web App button")
+    elif game_url:
+        log.warning("Skipped invalid game Web App URL: %r", game_url[:160])
+
+    if not isinstance(buttons, list):
+        buttons = []
+    for item in buttons[:20]:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("text") or "Открыть").strip()[:48]
+        url = str(item.get("url") or "").strip()
+        kind = str(item.get("type") or "url").strip().lower()
+        is_webapp = kind == "webapp"
+        if not label or not _valid_telegram_button_url(url, webapp=is_webapp):
+            log.warning("Skipped invalid Telegram button URL (type=%s, url=%r)", kind, url[:160])
+            continue
+        try:
+            if is_webapp:
                 button = types.InlineKeyboardButton(text=label, web_app=types.WebAppInfo(url=url))
             else:
                 button = types.InlineKeyboardButton(text=label, url=url)
             rows.append([button])
-        except Exception: continue
+        except Exception:
+            log.exception("Could not build Telegram inline button")
     return types.InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
-@dp.message(lambda m: bool(m.text and m.text.split(maxsplit=1)[0].split("@")[0] == "/start"))
+
+async def _send_with_keyboard_fallback(send_method, **kwargs):
+    """Retry once without inline keyboard when Telegram rejects a button URL."""
+    try:
+        return await send_method(**kwargs)
+    except TelegramBadRequest as exc:
+        if "BUTTON_URL_INVALID" not in str(exc) or not kwargs.get("reply_markup"):
+            raise
+        log.warning("Telegram rejected an inline button URL; retrying message without keyboard")
+        retry_kwargs = dict(kwargs)
+        retry_kwargs["reply_markup"] = None
+        return await send_method(**retry_kwargs)
+
+
+@dp.message(lambda m: bool(m.text and m.text.strip() and m.text.strip().split(maxsplit=1)[0].split("@")[0] == "/start"))
 async def on_message(message: types.Message):
-    if not message.text or not message.text.startswith("/start"): return
-    try: await message.bot.send_chat_action(message.chat.id, action="typing")
-    except Exception: pass
-    uid = int(message.from_user.id)
-    now = time.time()
-    if now - _start_reply_times.get(uid, 0) < 3: return
-    _start_reply_times[uid] = now
-    base = WEBHOOK_URL or RENDER_URL or "https://example.com"
-    payload = message.text.partition(" ")[2].strip()
+    if not message.text:
+        return
+    command_parts = message.text.strip().split(maxsplit=1)
+    command = command_parts[0].split("@")[0]
+    if command != "/start":
+        return
+
+    try:
+        await message.bot.send_chat_action(message.chat.id, action="typing")
+    except Exception:
+        pass
+
+    uid = int(message.from_user.id) if message.from_user else 0
+    log.info("Received /start from Telegram user %s", uid)
+    base = WEBHOOK_URL or RENDER_URL
+    payload = command_parts[1].strip() if len(command_parts) > 1 else ""
     cfg = get_bot_config()
-    greeting = cfg["welcome_text"]
+    greeting = str(cfg.get("welcome_text") or DEFAULT_BOT_WELCOME)
     if payload.startswith("ref_"):
         greeting += "\n\n🎟️ Ты перешёл по реферальной ссылке — бонусный кейс появится в игре после запуска."
+
     keyboard = build_bot_keyboard(cfg.get("welcome_buttons", []), base)
-    photo = cfg.get("welcome_photo", "").strip()
+    photo = str(cfg.get("welcome_photo") or "").strip()
+
     if photo:
         try:
             if len(greeting) <= 1024:
-                await message.answer_photo(photo=photo, caption=greeting, parse_mode="HTML", reply_markup=keyboard)
-            else:
-                await message.answer_photo(photo=photo)
-                await message.answer(greeting[:4096], parse_mode="HTML", reply_markup=keyboard)
-            return
+                await _send_with_keyboard_fallback(
+                    message.answer_photo, photo=photo, caption=greeting,
+                    parse_mode="HTML", reply_markup=keyboard
+                )
+                return
+            await message.answer_photo(photo=photo)
         except Exception:
-            log.exception("Welcome photo failed; sending text instead")
-    await message.answer(greeting[:4096], parse_mode="HTML", reply_markup=keyboard)
+            log.exception("Welcome photo failed; falling back to text")
+
+    await _send_with_keyboard_fallback(
+        message.answer, text=greeting[:4096], parse_mode="HTML",
+        reply_markup=keyboard, disable_web_page_preview=True
+    )
 
 async def send_request_notice(uid: str, request_type: str, scheduled_at: int, changed: bool = False):
     if not bot or not uid or not scheduled_at: return
@@ -592,7 +657,7 @@ async def send_request_notice(uid: str, request_type: str, scheduled_at: int, ch
         text = (prefix + f"Твоё {label} назначено на <b>{dt} (Киев)</b>.\n\n"
                 "Я напомню за 30 и 10 минут. Когда наступит время, " + action + ". Обычно передача занимает 10–20 минут.\n\n"
                 "Если время изменится, бот сообщит об этом отдельно.")
-        kb = build_bot_keyboard([], WEBHOOK_URL or RENDER_URL or "")
+        kb = build_bot_keyboard([], WEBHOOK_URL or RENDER_URL)
         await bot.send_message(int(uid), text, parse_mode="HTML", reply_markup=kb)
     except Exception:
         log.exception("Could not send schedule notice to uid=%s", uid)
@@ -629,7 +694,7 @@ async def schedule_reminder_loop():
                             label = "вывод" if kind == "withdrawal" else "пополнение"
                             try:
                                 await bot.send_message(int(uid), f"{title}\n\nЗаявка на {label}.\n{body}", parse_mode="HTML",
-                                                       reply_markup=build_bot_keyboard([], WEBHOOK_URL or RENDER_URL or ""))
+                                                       reply_markup=build_bot_keyboard([], WEBHOOK_URL or RENDER_URL))
                                 fbdb.reference(f"{node}/{rid}/{key}").set(True)
                                 if minutes == 10: fbdb.reference(f"{node}/{rid}/reminder_30_sent").set(True)
                                 if minutes == 0:
@@ -2640,9 +2705,10 @@ async def admin_bot_config_save(request: Request, user=Depends(require_admin)):
         if not isinstance(b, dict): continue
         label, url = str(b.get("text") or "").strip()[:48], str(b.get("url") or "").strip()[:512]
         kind = "webapp" if b.get("type") == "webapp" else "url"
-        if label and url.startswith(("https://", "http://")): clean.append({"text": label, "url": url, "type": kind})
+        if label and _valid_telegram_button_url(url, webapp=(kind == "webapp")):
+            clean.append({"text": label, "url": url, "type": kind})
     fbdb.reference("meta/bot_config").set({"welcome_text": welcome, "welcome_photo": photo, "welcome_buttons": clean, "updatedAt": int(time.time()*1000)})
-    return {"ok": True}
+    return {"ok": True, "saved_buttons": len(clean), "skipped_buttons": max(0, len(buttons) - len(clean))}
 
 @app.post("/api/admin/bot/broadcast")
 async def admin_bot_broadcast(request: Request, user=Depends(require_admin)):
@@ -2659,12 +2725,22 @@ async def admin_bot_broadcast(request: Request, user=Depends(require_admin)):
     for uid in users:
         try:
             if photo and len(message_text) <= 1024:
-                await bot.send_photo(int(uid), photo=photo, caption=message_text, parse_mode="HTML", reply_markup=keyboard)
+                await _send_with_keyboard_fallback(
+                    bot.send_photo, chat_id=int(uid), photo=photo, caption=message_text,
+                    parse_mode="HTML", reply_markup=keyboard
+                )
             elif photo:
                 await bot.send_photo(int(uid), photo=photo)
-                if message_text: await bot.send_message(int(uid), message_text, parse_mode="HTML", reply_markup=keyboard, disable_web_page_preview=True)
+                if message_text:
+                    await _send_with_keyboard_fallback(
+                        bot.send_message, chat_id=int(uid), text=message_text,
+                        parse_mode="HTML", reply_markup=keyboard, disable_web_page_preview=True
+                    )
             else:
-                await bot.send_message(int(uid), message_text, parse_mode="HTML", reply_markup=keyboard, disable_web_page_preview=True)
+                await _send_with_keyboard_fallback(
+                    bot.send_message, chat_id=int(uid), text=message_text,
+                    parse_mode="HTML", reply_markup=keyboard, disable_web_page_preview=True
+                )
             sent += 1
         except Exception:
             failed += 1
@@ -2674,13 +2750,20 @@ async def admin_bot_broadcast(request: Request, user=Depends(require_admin)):
 
 @app.post("/webhook/tg")
 async def tg_webhook(request: Request):
-    if not bot: raise HTTPException(503)
-    try: data = await request.json()
-    except: raise HTTPException(400)
+    if not bot:
+        raise HTTPException(503, "Telegram bot is disabled")
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(400, "Invalid Telegram update JSON")
     try:
         update = types.Update.model_validate(data, context={"bot": bot})
+        log.info("Telegram webhook update received: update_id=%s", update.update_id)
         await dp.feed_update(bot, update)
-    except Exception: log.exception("webhook feed error")
+    except Exception as exc:
+        # A non-2xx response lets Telegram retry updates that were not processed.
+        log.exception("Telegram webhook update processing failed")
+        raise HTTPException(500, "Telegram update processing failed") from exc
     return {"ok": True}
 
 if __name__ == "__main__":
