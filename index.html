@@ -3734,9 +3734,25 @@
         .deposit-qty-row{display:grid;grid-template-columns:minmax(0,1fr) 72px;gap:8px;align-items:center;padding:8px;border:1px solid var(--border);border-radius:10px;margin-bottom:7px;background:var(--bg-input);}
         .deposit-qty-row input{width:100%;min-width:0;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:9px;color:var(--text-main);text-align:center;}
         @media(max-width:420px){.rocket-input-row{grid-template-columns:minmax(0,1fr) repeat(4,minmax(0,auto));gap:4px}.rocket-input-row button{padding:0 5px;font-size:10px}.rocket-auto-row{flex-wrap:wrap}}
+    #maintenance-overlay{position:fixed;inset:0;z-index:999999;background:#050505;color:#f5f5f5;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;}
+    #maintenance-overlay .maintenance-inner{width:min(620px,100%);padding:34px 22px;}
+    #maintenance-overlay .maintenance-kicker{font-size:11px;letter-spacing:4px;text-transform:uppercase;color:#888;margin-bottom:18px;font-weight:800;}
+    #maintenance-overlay h1{font-size:clamp(27px,6vw,42px);line-height:1.15;margin:0 0 16px;font-weight:950;}
+    #maintenance-overlay .maintenance-description{font-size:clamp(14px,2.5vw,17px);line-height:1.7;color:#bdbdbd;white-space:pre-wrap;}
+    #maintenance-overlay .maintenance-footer{margin-top:24px;color:#777;font-size:13px;line-height:1.5;white-space:pre-wrap;}
+    #maintenance-overlay .maintenance-countdown{margin-top:22px;font-size:13px;color:#d6b56b;font-weight:800;}
 </style>
 </head>
 <body>
+<div id="maintenance-overlay" role="status" aria-live="polite">
+  <div class="maintenance-inner">
+    <div class="maintenance-kicker">BRAINROTS FUNNY</div>
+    <h1 id="maintenance-title">Технический перерыв</h1>
+    <div class="maintenance-description" id="maintenance-description">Мы скоро вернёмся.</div>
+    <div class="maintenance-countdown" id="maintenance-countdown" style="display:none;"></div>
+    <div class="maintenance-footer" id="maintenance-footer" style="display:none;"></div>
+  </div>
+</div>
 
 <!-- ========================================== -->
 <!-- ВЕРХНЯЯ ПАНЕЛЬ (ПК)                        -->
@@ -4062,8 +4078,9 @@
     <h2 class="section-title"><i class="fa-solid fa-arrow-up-from-bracket" style="color:var(--accent-gold)"></i> Вывод</h2>
     <div class="ref-card">
         <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px;line-height:1.5;">
-            Минимум по стоимости ≈2 гарамы. Выбирайте сразу несколько предметов для вывода или обмена.
+            Для отправки заявки на вывод сначала нужно подтвердить пополнение брейнротами на сумму от 2 Garama. Также стоимость выбранных предметов должна быть не ниже 2 Garama. Обмен внутри сайта доступен без этого условия.
         </div>
+        <div id="wd-deposit-gate" style="display:none;margin:0 0 12px;padding:11px;border:1px solid rgba(245,190,70,.35);border-radius:10px;background:rgba(245,190,70,.07);font-size:11px;line-height:1.55;color:var(--accent-gold);"></div>
         <div style="font-size:11px;color:var(--text-muted);font-weight:700;margin-bottom:6px;">ДОСТУПНО К ВЫВОДУ:</div>
         <div class="inv-grid" id="withdraw-available"><div style="grid-column:span 3;text-align:center;color:var(--text-muted);padding:15px;">Загрузка...</div></div>
         <div id="wd-action-box" style="display:none; margin-top:15px; padding:12px; background:var(--bg-input); border:1px solid var(--accent-gold); border-radius:12px; text-align:center; font-size:13px; font-weight:800;"></div>
@@ -4532,6 +4549,23 @@
                 <label>Ссылка на логотип (ПК)</label>
                 <input type="text" id="admin-config-logo" placeholder="https://example.com/logo.png">
                 <button class="btn gold" onclick="window.adminSaveConfig()">СОХРАНИТЬ НАСТРОЙКИ</button>
+            </div>
+        </div>
+        <div class="admin-card">
+            <div class="admin-card-title">Технический перерыв</div>
+            <div class="admin-form">
+                <label style="display:flex;align-items:center;gap:9px;"><input type="checkbox" id="admin-maintenance-enabled" style="width:auto;"> Включить технический перерыв</label>
+                <label>Основной заголовок</label>
+                <input type="text" id="admin-maintenance-title" maxlength="100" value="Технический перерыв" placeholder="Технический перерыв">
+                <label>Описание</label>
+                <textarea id="admin-maintenance-description" rows="3" maxlength="500" placeholder="Мы скоро вернёмся.">Мы скоро вернёмся.</textarea>
+                <label>Нижний текст (необязательно)</label>
+                <input type="text" id="admin-maintenance-footer" maxlength="200" placeholder="Спасибо за ожидание!">
+                <label style="display:flex;align-items:center;gap:9px;"><input type="checkbox" id="admin-maintenance-countdown-enabled" style="width:auto;"> Показывать примерное время в минутах</label>
+                <label>Примерно через сколько минут вернёмся</label>
+                <input type="number" id="admin-maintenance-minutes" value="30" min="1" max="10080">
+                <div style="font-size:11px;color:var(--text-muted);line-height:1.45;">При включении перерыва обычные игроки увидят чёрный экран с этим текстом. Администраторы смогут пользоваться сайтом как обычно.</div>
+                <button class="btn gold" onclick="window.adminSaveConfig()">СОХРАНИТЬ ТЕХНИЧЕСКИЙ ПЕРЕРЫВ</button>
             </div>
         </div>
         <div class="admin-card">
@@ -6536,6 +6570,18 @@
             WD_ALLOWED = info.withdrawable_items.map(i => i.id);
             GARAMA_PRICE = Number(info.garama_price || 1);
             MIN_WITHDRAW_VALUE = Number(info.min_value || (GARAMA_PRICE * 2));
+            WD_DEPOSIT_UNLOCKED = !!info.withdraw_unlocked;
+            const gate = document.getElementById('wd-deposit-gate');
+            if (gate) {
+                gate.style.display = 'block';
+                if (info.withdraw_unlocked) {
+                    gate.style.color = 'var(--accent-green)';
+                    gate.textContent = `Условие выполнено: подтверждённые пополнения ${window.formatNum(info.deposit_value)} / ${window.formatNum(info.deposit_required)} монет. Вывод брейнротов открыт.`;
+                } else {
+                    gate.style.color = 'var(--accent-gold)';
+                    gate.textContent = `Чтобы вывести брейнротов, сначала пополни аккаунт брейнротами минимум на 2 Garama. Подтверждено: ${window.formatNum(info.deposit_value)} / ${window.formatNum(info.deposit_required)} монет. Осталось: ${window.formatNum(info.deposit_remaining)} монет.`;
+                }
+            }
             if (window.renderInventory) window.renderInventory();
             
             const box = document.getElementById('withdraw-available');
@@ -6559,7 +6605,7 @@
             if (actBox) {
                 if (wdSelectedItems.length > 0) {
                     const sum = wdSelectedItems.reduce((a, b) => a + b.price, 0);
-                    const canDirect = sum >= MIN_WITHDRAW_VALUE && wdSelectedItems.every(it => WD_ALLOWED.includes(it.id) && !it.bought);
+                    const canDirect = !!info.withdraw_unlocked && sum >= MIN_WITHDRAW_VALUE && wdSelectedItems.every(it => WD_ALLOWED.includes(it.id) && !it.bought);
                     actBox.style.display = 'block';
                     actBox.innerHTML = `Выбрано ${wdSelectedItems.length} предметов на ${window.formatNum(sum)} монет<br>
                         <div style="display:flex; gap:8px; margin-top:8px;">
@@ -6617,8 +6663,10 @@
         window.loadWithdrawInfo();
     };
 
+    let WD_DEPOSIT_UNLOCKED = false;
     window.openWdModal = function(mode) {
         if (wdSelectedItems.length === 0) return;
+        if (mode !== 'exchange' && !WD_DEPOSIT_UNLOCKED) return window.notify({type:'warning',message:'Сначала пополни аккаунт брейнротами минимум на 2 Garama.'});
         if (mode !== 'exchange') {
             const selectedValue = wdSelectedItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
             if (selectedValue < MIN_WITHDRAW_VALUE || !wdSelectedItems.every(item => WD_ALLOWED.includes(item.id) && !item.bought)) {
@@ -7083,6 +7131,43 @@
         }catch(err){console.error(err);}
     };
 
+    let maintenanceCountdownTimer = null;
+    window.applyMaintenanceScreen = function(maintenance, isAdmin){
+        const overlay = document.getElementById('maintenance-overlay');
+        if (!overlay) return;
+        const cfg = maintenance && typeof maintenance === 'object' ? maintenance : {};
+        const active = !!cfg.enabled && !isAdmin;
+        overlay.style.display = active ? 'flex' : 'none';
+        if (!active) { if (maintenanceCountdownTimer) clearInterval(maintenanceCountdownTimer); return; }
+        document.getElementById('maintenance-title').textContent = cfg.title || 'Технический перерыв';
+        document.getElementById('maintenance-description').textContent = cfg.description || 'Мы скоро вернёмся.';
+        const footer = document.getElementById('maintenance-footer');
+        footer.textContent = cfg.footer || ''; footer.style.display = cfg.footer ? 'block' : 'none';
+        const countdown = document.getElementById('maintenance-countdown');
+        if (maintenanceCountdownTimer) clearInterval(maintenanceCountdownTimer);
+        const updateCountdown = () => {
+            const until = Number(cfg.until || 0);
+            if (!cfg.countdown_enabled || !until) { countdown.style.display = 'none'; return; }
+            const left = Math.max(0, until - Date.now());
+            const mins = Math.ceil(left / 60000);
+            countdown.textContent = left > 0 ? `Ориентировочно осталось: ${mins} мин.` : 'Работы могут завершиться в любой момент.';
+            countdown.style.display = 'block';
+        };
+        updateCountdown();
+        if (cfg.countdown_enabled && Number(cfg.until || 0) > 0) maintenanceCountdownTimer = setInterval(updateCountdown, 15000);
+    };
+
+    window.refreshMaintenanceScreen = async function(){
+        try {
+            const cfg = await window.apiCall('/api/config');
+            window.applyMaintenanceScreen(cfg.maintenance || {}, !!state.isAdmin);
+        } catch (err) { console.warn('Maintenance status refresh failed:', err.message); }
+    };
+    if (!window.__maintenanceRefreshStarted) {
+        window.__maintenanceRefreshStarted = true;
+        setInterval(() => { if (state && typeof state.isAdmin !== 'undefined') window.refreshMaintenanceScreen(); }, 20000);
+    }
+
     window.loadData = async function(){
         try{
             const data = await window.apiCall('/api/me');
@@ -7094,6 +7179,7 @@
             state.referralCaseAvailable = data.referralCaseAvailable||false;
             state.stats = data.stats||{};
             state.isAdmin = data.isAdmin||false;
+            window.applyMaintenanceScreen(data.maintenance || {}, state.isAdmin);
             state.telegram_username = data.telegram_username||'';
             state.my_medals = data.my_medals||[];
             state.medals_hidden = data.medals_hidden||false;
@@ -8269,6 +8355,13 @@
             document.getElementById('admin-config-logo').value = r.logo_url || '';
             document.getElementById('admin-config-rocket-min').value = r.rocket_min_crash || 1.2;
             document.getElementById('admin-config-rocket-max').value = r.rocket_max_crash || 5.0;
+            const m = r.maintenance || {};
+            document.getElementById('admin-maintenance-enabled').checked = !!m.enabled;
+            document.getElementById('admin-maintenance-title').value = m.title || 'Технический перерыв';
+            document.getElementById('admin-maintenance-description').value = m.description || 'Мы скоро вернёмся.';
+            document.getElementById('admin-maintenance-footer').value = m.footer || '';
+            document.getElementById('admin-maintenance-countdown-enabled').checked = !!m.countdown_enabled;
+            document.getElementById('admin-maintenance-minutes').value = m.minutes || 30;
         } catch(e) {}
     };
 
@@ -8276,10 +8369,19 @@
         const body = {
             logo_url: document.getElementById('admin-config-logo').value.trim(),
             rocket_min_crash: parseFloat(document.getElementById('admin-config-rocket-min').value) || 1.2,
-            rocket_max_crash: parseFloat(document.getElementById('admin-config-rocket-max').value) || 5.0
+            rocket_max_crash: parseFloat(document.getElementById('admin-config-rocket-max').value) || 5.0,
+            maintenance: {
+                enabled: document.getElementById('admin-maintenance-enabled').checked,
+                title: document.getElementById('admin-maintenance-title').value.trim(),
+                description: document.getElementById('admin-maintenance-description').value.trim(),
+                footer: document.getElementById('admin-maintenance-footer').value.trim(),
+                countdown_enabled: document.getElementById('admin-maintenance-countdown-enabled').checked,
+                minutes: parseInt(document.getElementById('admin-maintenance-minutes').value, 10) || 30
+            }
         };
         try {
             await window.apiCall('/api/admin/config', 'POST', body);
+            window.applyMaintenanceScreen(body.maintenance, !!state.isAdmin);
             window.notify({ type: 'success', message: 'Настройки сохранены' });
             if (body.logo_url) {
                 const logoCont = document.getElementById('pc-logo-container');
