@@ -1,7 +1,9 @@
-import os, json, hmac, hashlib, logging, random, time, re, uuid, math
+import os, json, hmac, hashlib, logging, random, time, re, uuid, math, asyncio
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qsl
 from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 import firebase_admin
@@ -512,34 +514,135 @@ def apply_referral_earnings(loser_uid: str, coins_lost: int):
 
 bot = Bot(token=BOT_TOKEN) if BOT_TOKEN else None
 dp = Dispatcher()
-
 _start_reply_times: dict[int, float] = {}
+
+DEFAULT_BOT_WELCOME = (
+    "🧠 <b>Добро пожаловать в Brainrots Funny!</b>\n\n"
+    "🎁 Открывай кейсы и собирай коллекцию брейнротов.\n"
+    "⚡ Улучшай предметы, участвуй в игре «Ракета» и получай бонусы.\n\n"
+    "Нажми кнопку ниже, чтобы перейти в игру."
+)
+
+def get_bot_config() -> dict:
+    if not FIREBASE_OK: return {"welcome_text": DEFAULT_BOT_WELCOME, "welcome_photo": "", "welcome_buttons": []}
+    try:
+        cfg = fbdb.reference("meta/bot_config").get() or {}
+        return {"welcome_text": str(cfg.get("welcome_text") or DEFAULT_BOT_WELCOME),
+                "welcome_photo": str(cfg.get("welcome_photo") or ""),
+                "welcome_buttons": cfg.get("welcome_buttons") if isinstance(cfg.get("welcome_buttons"), list) else []}
+    except Exception:
+        log.exception("Could not load bot config")
+        return {"welcome_text": DEFAULT_BOT_WELCOME, "welcome_photo": "", "welcome_buttons": []}
+
+def build_bot_keyboard(buttons: list, webapp_url: str = ""):
+    rows = []
+    if webapp_url:
+        rows.append([types.InlineKeyboardButton(text="🎮 Открыть игру", web_app=types.WebAppInfo(url=webapp_url))])
+    for item in buttons[:20]:
+        if not isinstance(item, dict): continue
+        label = str(item.get("text") or "Открыть")[:48]
+        url = str(item.get("url") or "").strip()
+        kind = str(item.get("type") or "url")
+        if not label or not url or not url.startswith(("https://", "http://")): continue
+        try:
+            if kind == "webapp":
+                button = types.InlineKeyboardButton(text=label, web_app=types.WebAppInfo(url=url))
+            else:
+                button = types.InlineKeyboardButton(text=label, url=url)
+            rows.append([button])
+        except Exception: continue
+    return types.InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 @dp.message(lambda m: bool(m.text and m.text.split(maxsplit=1)[0].split("@")[0] == "/start"))
 async def on_message(message: types.Message):
-    if not message.text or not message.text.startswith("/start"):
-        return
-    now = time.time()
+    if not message.text or not message.text.startswith("/start"): return
+    try: await message.bot.send_chat_action(message.chat.id, action="typing")
+    except Exception: pass
     uid = int(message.from_user.id)
-    if now - _start_reply_times.get(uid, 0) < 5:
-        return
+    now = time.time()
+    if now - _start_reply_times.get(uid, 0) < 3: return
     _start_reply_times[uid] = now
     base = WEBHOOK_URL or RENDER_URL or "https://example.com"
     payload = message.text.partition(" ")[2].strip()
-    greeting = (
-        "🧠 <b>Добро пожаловать в Brainrots Funny!</b>\n\n"
-        "🎁 Открывай кейсы и собирай коллекцию брейнротов.\n"
-        "⚡ Улучшай предметы, участвуй в игре «Ракета» и получай бонусы.\n\n"
-        "Нажми кнопку ниже, чтобы перейти в игру."
-    )
+    cfg = get_bot_config()
+    greeting = cfg["welcome_text"]
     if payload.startswith("ref_"):
         greeting += "\n\n🎟️ Ты перешёл по реферальной ссылке — бонусный кейс появится в игре после запуска."
-    await message.answer(
-        greeting,
-        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
-            types.InlineKeyboardButton(text="🎮 Открыть игру", web_app=types.WebAppInfo(url=base))
-        ]]),
-    )
+    keyboard = build_bot_keyboard(cfg.get("welcome_buttons", []), base)
+    photo = cfg.get("welcome_photo", "").strip()
+    if photo:
+        try:
+            if len(greeting) <= 1024:
+                await message.answer_photo(photo=photo, caption=greeting, parse_mode="HTML", reply_markup=keyboard)
+            else:
+                await message.answer_photo(photo=photo)
+                await message.answer(greeting[:4096], parse_mode="HTML", reply_markup=keyboard)
+            return
+        except Exception:
+            log.exception("Welcome photo failed; sending text instead")
+    await message.answer(greeting[:4096], parse_mode="HTML", reply_markup=keyboard)
+
+async def send_request_notice(uid: str, request_type: str, scheduled_at: int, changed: bool = False):
+    if not bot or not uid or not scheduled_at: return
+    try:
+        dt = datetime.fromtimestamp(scheduled_at / 1000, ZoneInfo("Europe/Kyiv")).strftime("%d.%m.%Y в %H:%M")
+        label = "вывод" if request_type == "withdrawal" else "пополнение"
+        prefix = "🔄 <b>Расписание обновлено</b>\n\n" if changed else "📅 <b>Заявка запланирована</b>\n\n"
+        action = ("зайди в игру и ожидай, пока администратор примет твой брейнрот на вывод" if request_type == "withdrawal" else "зайди в игру и будь готов принять брейнрота от администратора")
+        text = (prefix + f"Твоё {label} назначено на <b>{dt} (Киев)</b>.\n\n"
+                "Я напомню за 30 и 10 минут. Когда наступит время, " + action + ". Обычно передача занимает 10–20 минут.\n\n"
+                "Если время изменится, бот сообщит об этом отдельно.")
+        kb = build_bot_keyboard([], WEBHOOK_URL or RENDER_URL or "")
+        await bot.send_message(int(uid), text, parse_mode="HTML", reply_markup=kb)
+    except Exception:
+        log.exception("Could not send schedule notice to uid=%s", uid)
+
+async def schedule_reminder_loop():
+    """Send each scheduled-request reminder once; Firebase stores sent flags for restart safety."""
+    while True:
+        try:
+            if bot and FIREBASE_OK:
+                now = int(time.time() * 1000)
+                for node, kind in (("withdraw_requests", "withdrawal"), ("deposit_requests", "deposit")):
+                    all_requests = fbdb.reference(node).get() or {}
+                    for rid, req in all_requests.items():
+                        if not isinstance(req, dict) or req.get("status") != "scheduled": continue
+                        due = int(req.get("scheduled_at", 0) or 0)
+                        uid = str(req.get("user_uid") or "")
+                        if not due or not uid: continue
+                        for minutes, key in ((30, "reminder_30_sent"), (10, "reminder_10_sent"), (0, "reminder_due_sent")):
+                            target = due - minutes * 60 * 1000
+                            remaining = due - now
+                            # Если сервис был перезапущен, не отправляем все три напоминания разом.
+                            if req.get(key): continue
+                            should_send = (minutes == 0 and remaining <= 0) or (minutes == 10 and 0 < remaining <= 10 * 60 * 1000) or (minutes == 30 and 10 * 60 * 1000 < remaining <= 30 * 60 * 1000)
+                            if not should_send:
+                                if remaining <= 0 or (minutes == 30 and remaining <= 10 * 60 * 1000):
+                                    fbdb.reference(f"{node}/{rid}/{key}").set(True)
+                                continue
+                            if minutes == 0:
+                                title = "⏰ <b>Время твоей заявки!</b>"
+                                body = ("Зайди в игру сейчас и ожидай, пока администратор примет твой брейнрот на вывод. Обычно это занимает 10–20 минут." if kind == "withdrawal" else "Зайди в игру сейчас и будь готов принять брейнрота от администратора. Обычно передача занимает 10–20 минут.")
+                            else:
+                                title = f"🔔 <b>Напоминание: осталось {minutes} минут</b>"
+                                body = ("Скоро время вывода. Подготовься зайти в игру и передать брейнрота." if kind == "withdrawal" else "Скоро время пополнения. Подготовься зайти в игру и принять брейнрота.")
+                            label = "вывод" if kind == "withdrawal" else "пополнение"
+                            try:
+                                await bot.send_message(int(uid), f"{title}\n\nЗаявка на {label}.\n{body}", parse_mode="HTML",
+                                                       reply_markup=build_bot_keyboard([], WEBHOOK_URL or RENDER_URL or ""))
+                                fbdb.reference(f"{node}/{rid}/{key}").set(True)
+                                if minutes == 10: fbdb.reference(f"{node}/{rid}/reminder_30_sent").set(True)
+                                if minutes == 0:
+                                    fbdb.reference(f"{node}/{rid}/reminder_30_sent").set(True)
+                                    fbdb.reference(f"{node}/{rid}/reminder_10_sent").set(True)
+                            except Exception:
+                                log.exception("Reminder failed rid=%s", rid)
+            await asyncio.sleep(20)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Schedule reminder loop error")
+            await asyncio.sleep(20)
 
 def validate_topup_promo(code: str, uid: str) -> dict | None:
     """Validate a top-up promo without consuming it. Consumption happens only after payment."""
@@ -697,17 +800,41 @@ async def on_paid(message: types.Message):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if bot and (WEBHOOK_URL or RENDER_URL):
-        try:
-            await bot.set_webhook(f"{WEBHOOK_URL or RENDER_URL}/webhook/tg",
-                                  allowed_updates=dp.resolve_used_update_types(),
-                                  drop_pending_updates=True)
-        except Exception: pass
+    polling_task = None
+    reminder_task = None
+    if bot:
+        webhook_base = WEBHOOK_URL or RENDER_URL
+        if webhook_base:
+            try:
+                await bot.set_webhook(f"{webhook_base}/webhook/tg", allowed_updates=dp.resolve_used_update_types(), drop_pending_updates=False)
+                log.info("Telegram webhook configured: %s/webhook/tg", webhook_base)
+            except Exception:
+                log.exception("Webhook setup failed; falling back to long polling")
+                try:
+                    await bot.delete_webhook(drop_pending_updates=False)
+                    polling_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
+                except Exception: log.exception("Could not start Telegram polling")
+        else:
+            try:
+                await bot.delete_webhook(drop_pending_updates=False)
+                polling_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
+                log.info("Telegram long polling started")
+            except Exception: log.exception("Could not start Telegram polling")
+        reminder_task = asyncio.create_task(schedule_reminder_loop())
+    else:
+        log.error("BOT_TOKEN is missing: Telegram bot is disabled")
     yield
+    for task in (reminder_task, polling_task):
+        if task:
+            task.cancel()
+            try: await task
+            except asyncio.CancelledError: pass
+            except Exception: log.exception("Background task shutdown error")
     if bot:
         try:
-            await bot.delete_webhook(); await bot.session.close()
-        except Exception: pass
+            await bot.delete_webhook(drop_pending_updates=False)
+            await bot.session.close()
+        except Exception: log.exception("Telegram shutdown error")
 
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["*"], allow_headers=["*"])
@@ -1689,6 +1816,23 @@ async def api_deposit_options(user=Depends(current_user)):
     available = [it for it in items_dict.values() if it["id"] in dep_ids]
     return {"available": available, "min_value": get_garama_price()}
 
+def validate_deposit_promo(code: str, uid: str) -> dict | None:
+    code = str(code or "").strip().upper()
+    if not code: return None
+    if not FIREBASE_OK: raise ValueError("База данных временно недоступна")
+    promo = fbdb.reference(f"promos/{code}").get()
+    if not isinstance(promo, dict) or promo.get("type") not in ("deposit", "topup"): raise ValueError("Промокод не подходит для пополнения брейнротами")
+    now_ms = int(time.time() * 1000)
+    exp = int(promo.get("expiresAt", 0) or 0)
+    if exp and exp <= now_ms: raise ValueError("Срок действия промокода истёк")
+    reward = int(promo.get("reward", 0) or 0)
+    if not 1 <= reward <= 1000: raise ValueError("Некорректный процент бонуса")
+    max_uses, used = int(promo.get("max_uses", 0) or 0), int(promo.get("used", 0) or 0)
+    if max_uses > 0 and used >= max_uses: raise ValueError("Лимит активаций промокода исчерпан")
+    if (promo.get("claimed_users") or {}).get(uid): raise ValueError("Вы уже использовали этот промокод")
+    if code in ((get_user_data(uid) or _default_user()).get("used_promos") or {}): raise ValueError("Вы уже использовали этот промокод")
+    return {"code": code, "reward": reward}
+
 @app.post("/api/deposit/request")
 async def api_deposit_request(request: Request, user=Depends(current_user)):
     if not FIREBASE_OK: raise HTTPException(503)
@@ -1716,11 +1860,16 @@ async def api_deposit_request(request: Request, user=Depends(current_user)):
         item = items_dict[item_id]
         selected.append({"item_id": item_id, "item_name": item["name"], "item_price": int(item["price"]), "quantity": quantity, "img": item.get("img", "")})
     uid = str(user["id"])
+    promo = None
+    if promo_code:
+        try: promo = validate_deposit_promo(promo_code, uid)
+        except ValueError as e: raise HTTPException(400, str(e))
     rid = "dp_" + uuid.uuid4().hex[:10]
     fbdb.reference(f"deposit_requests/{rid}").set({
         "id": rid, "user_uid": uid, "nick": nick, "items": selected,
         "item_id": selected[0]["item_id"], "item_name": selected[0]["item_name"],
         "item_price": selected[0]["item_price"], "promo_code": promo_code,
+        "promo_reward": int(promo["reward"]) if promo else 0,
         "status": "pending", "scheduled_at": 0,
         "created_at": int(time.time() * 1000), "comment": "",
     })
@@ -1761,10 +1910,11 @@ async def admin_mutation_create(request: Request, user=Depends(require_admin)):
     name = str(body.get("name", "")).strip()[:48]
     img = str(body.get("img", "")).strip()[:256]
     if not name or not img: raise HTTPException(400, "Укажите название и путь к изображению")
-    try: multiplier = float(body.get("price_multiplier", 1.0))
-    except Exception: multiplier = 1.0
-    multiplier = max(0.1, min(1000, multiplier))
-    fbdb.reference(f"meta/mutations/{mid}").set({"name": name, "img": img, "price_multiplier": multiplier, "price": max(0, int(body.get("price", 0) or 0)), "rarity": body.get("rarity", "")})
+    try: price = int(body.get("price", 0) or 0)
+    except Exception: price = 0
+    if price < 1: raise HTTPException(400, "Укажите цену мутации больше 0")
+    fbdb.reference(f"meta/mutations/{mid}").set({"name": name, "img": img, "price": price,
+        "rarity": body.get("rarity", "") if body.get("rarity") in RARITIES else ""})
     return {"ok": True, "id": mid}
 
 @app.post("/api/admin/mutation/assign")
@@ -1826,16 +1976,26 @@ async def admin_create_item(request: Request, user=Depends(require_admin)):
     iid = str(body.get("id", "")).strip().lower()
     if not iid or not re.match(r"^[a-z0-9_]{2,32}$", iid):
         raise HTTPException(400, "ID 2..32 (a-z, 0-9, _)")
-    if iid in {i["id"] for i in DEFAULT_ITEMS}:
+    if iid in {i["id"] for i in DEFAULT_ITEMS} or fbdb.reference(f"meta/items_extra/{iid}").get():
         raise HTTPException(400, "ID уже существует")
-    fbdb.reference(f"meta/items_extra/{iid}").set({
-        "name": str(body.get("name", iid))[:64],
-        "price": max(1, int(body.get("price", 1))),
-        "rarity": body.get("rarity", "common") if body.get("rarity") in RARITIES else "common",
-        "img": str(body.get("img", ""))[:256],
-        "emoji": str(body.get("emoji", "🧠"))[:8],
-    })
-    return {"ok": True, "id": iid}
+    is_mutation = bool(body.get("is_mutation"))
+    if is_mutation and fbdb.reference(f"meta/mutations/{iid}").get():
+        raise HTTPException(400, "ID мутации уже существует — придумайте другой")
+    if not is_mutation and fbdb.reference(f"meta/items_extra/{iid}").get():
+        raise HTTPException(400, "ID брейнрота уже существует")
+    name = str(body.get("name", iid))[:64]
+    price = max(1, int(body.get("price", 1)))
+    rarity = body.get("rarity", "common") if body.get("rarity") in RARITIES else "common"
+    img = str(body.get("img", ""))[:256]
+    emoji = str(body.get("emoji", "🧠"))[:8]
+    if is_mutation:
+        base_id = str(body.get("base_item_id", ""))
+        if base_id not in get_items_dict(): raise HTTPException(400, "Выберите исходного брейнрота")
+        fbdb.reference(f"meta/mutations/{iid}").set({"name": name, "img": img, "price": price, "rarity": rarity, "emoji": emoji})
+        fbdb.reference(f"meta/item_mutations/{base_id}/{iid}").set(True)
+        return {"ok": True, "id": iid, "is_mutation": True, "base_item_id": base_id}
+    fbdb.reference(f"meta/items_extra/{iid}").set({"name": name, "price": price, "rarity": rarity, "img": img, "emoji": emoji})
+    return {"ok": True, "id": iid, "is_mutation": False}
 
 @app.post("/api/admin/item/delete")
 async def admin_delete_item(request: Request, user=Depends(require_admin)):
@@ -1997,8 +2157,8 @@ async def admin_create_promo(request: Request, user=Depends(require_admin)):
     promo_type = str(body.get("type", "coins"))
     if not code or len(code) < 2 or len(code) > 32: raise HTTPException(400, "Код 2..32")
     if not all(c.isalnum() or c in "_-" for c in code): raise HTTPException(400, "Только буквы/цифры/_/-")
-    if promo_type not in ("coins", "topup"): raise HTTPException(400, "Для админского промокода выберите монеты или бонус пополнения")
-    if promo_type == "topup":
+    if promo_type not in ("coins", "topup", "deposit"): raise HTTPException(400, "Выберите монеты, бонус пополнения или бонус пополнения брейнротами")
+    if promo_type in ("topup", "deposit"):
         if reward < 1 or reward > 1000: raise HTTPException(400, "Бонус пополнения 1..1000%")
         if max_uses < 0 or max_uses > MAX_PROMO_USES: raise HTTPException(400, "Использований 0..1000000 (0 = безлимит)")
     else:
@@ -2048,7 +2208,7 @@ def ensure_promo_banner() -> dict:
         except Exception: log.exception("Failed to expire old banner promo")
     # Auto code has a two-hour lifetime and unlimited activations (max_uses = 0).
     for _ in range(10):
-        new_code = "BF" + "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", k=8))
+        new_code = random.choice(["BIBIZANA", "KUKURU", "BANANA", "GARAMA", "MIMI", "ZUZU", "TUTURU", "PIPIRI", "SKIBIDI", "KAPIBARA"]) + str(random.randint(10, 999))
         promo_ref = fbdb.reference(f"promos/{new_code}")
         if promo_ref.get(): continue
         new_expiry = now + 2 * 60 * 60 * 1000
@@ -2219,18 +2379,34 @@ async def admin_withdrawals(user=Depends(require_admin)):
         return {"requests": reqs}
     except Exception: return {"requests": []}
 
+def parse_admin_schedule(body: dict) -> int:
+    if body.get("scheduled_local"):
+        raw = str(body.get("scheduled_local")).strip().replace("T", " ")
+        try: dt = datetime.strptime(raw[:16], "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo("Europe/Kyiv"))
+        except Exception: raise HTTPException(400, "Дата должна быть в формате ГГГГ-ММ-ДД ЧЧ:ММ по Киеву")
+        stamp = int(dt.timestamp() * 1000)
+    else:
+        try: stamp = int(body.get("scheduled_at", 0))
+        except Exception: stamp = 0
+    if stamp <= int(time.time() * 1000): raise HTTPException(400, "Укажите время в будущем")
+    return stamp
+
 @app.post("/api/admin/withdrawal/schedule")
 async def admin_withdrawal_schedule(request: Request, user=Depends(require_admin)):
     if not FIREBASE_OK: raise HTTPException(503)
     body = await request.json()
     rid = str(body.get("id", ""))
-    sched_at = int(body.get("scheduled_at", 0))
+    sched_at = parse_admin_schedule(body)
     comment = str(body.get("comment", ""))[:256]
     if not rid: raise HTTPException(400, "no id")
-    fbdb.reference(f"withdraw_requests/{rid}").update({
-        "status": "scheduled", "scheduled_at": sched_at, "comment": comment,
-    })
-    return {"ok": True}
+    req_ref = fbdb.reference(f"withdraw_requests/{rid}")
+    req = req_ref.get() or {}
+    if not req: raise HTTPException(404, "Заявка не найдена")
+    changed = req.get("status") == "scheduled" and int(req.get("scheduled_at", 0) or 0) != sched_at
+    req_ref.update({"status": "scheduled", "scheduled_at": sched_at, "comment": comment,
+                    "reminder_30_sent": False, "reminder_10_sent": False, "reminder_due_sent": False})
+    await send_request_notice(str(req.get("user_uid", "")), "withdrawal", sched_at, changed)
+    return {"ok": True, "scheduled_at": sched_at}
 
 @app.post("/api/admin/withdrawal/complete")
 async def admin_withdrawal_complete(request: Request, user=Depends(require_admin)):
@@ -2293,7 +2469,7 @@ async def admin_deposit_update(request: Request, user=Depends(require_admin)):
     rid = str(body.get("id", ""))
     status = str(body.get("status", ""))
     comment = str(body.get("comment", ""))[:256]
-    sched_at = int(body.get("scheduled_at", 0))
+    sched_at = parse_admin_schedule(body) if status == "scheduled" else int(body.get("scheduled_at", 0) or 0)
     
     if not rid or status not in ("pending", "approved", "rejected", "scheduled"): 
         raise HTTPException(400, "bad args")
@@ -2303,30 +2479,75 @@ async def admin_deposit_update(request: Request, user=Depends(require_admin)):
     if not req: raise HTTPException(404, "Заявка не найдена")
     
     if status == "approved" and req.get("status") != "approved":
-        target_uid = req["user_uid"]
+        target_uid = str(req["user_uid"])
         items_dict = get_items_dict()
         rows = req.get("items") or [{"item_id": req.get("item_id"), "quantity": 1}]
+        base_value = 0
         to_give = []
         for row in rows:
             item_id = str(row.get("item_id", ""))
             if item_id not in items_dict: raise HTTPException(400, f"Предмет {item_id} не найден на сайте")
             quantity = max(1, min(100, int(row.get("quantity", 1) or 1)))
+            base_value += int(items_dict[item_id].get("price", 0)) * quantity
             to_give.extend([items_dict[item_id]] * quantity)
         if len(to_give) > 200: raise HTTPException(400, "Слишком много предметов в одной заявке")
-        def upd(d):
-            inv = d.setdefault("inventory", {})
-            for item in to_give:
-                new_item = make_inv_item(item)
-                inv[new_item["uid"]] = new_item
-            return d
-        if not atomic_update(target_uid, upd):
-            raise HTTPException(400, "Ошибка выдачи предметов игроку")
+        promo_code = str(req.get("promo_code") or "").strip().upper()
+        promo_reward = 0
+        promo_ref = None
+        if promo_code:
+            try:
+                promo_ref = fbdb.reference(f"promos/{promo_code}")
+                now_ms = int(time.time() * 1000)
+                claim_ok = {"ok": False, "reward": 0}
+                def claim(current):
+                    if not isinstance(current, dict) or current.get("type") not in ("deposit", "topup"): return None
+                    exp = int(current.get("expiresAt", 0) or 0)
+                    if exp and exp <= now_ms: return None
+                    claimed = current.setdefault("claimed_users", {})
+                    if claimed.get(target_uid): return None
+                    mx, used = int(current.get("max_uses", 0) or 0), int(current.get("used", 0) or 0)
+                    if mx > 0 and used >= mx: return None
+                    reward = int(current.get("reward", 0) or 0)
+                    if reward != int(req.get("promo_reward", 0) or 0) or not 1 <= reward <= 1000: return None
+                    claimed[target_uid] = {"claimedAt": now_ms, "request_id": rid}
+                    current["used"] = used + 1
+                    claim_ok.update({"ok": True, "reward": reward})
+                    return current
+                promo_ref.transaction(claim)
+                if claim_ok["ok"]: promo_reward = claim_ok["reward"]
+            except Exception: log.exception("Deposit promo claim failed for %s", rid)
+        if promo_code and promo_reward:
+            total_coins = base_value + int(base_value * promo_reward / 100)
+            def credit(d):
+                d["balance"] = int(d.get("balance", 0)) + total_coins
+                d.setdefault("stats", {})["totalEarned"] = int(d.setdefault("stats", {}).get("totalEarned", 0)) + total_coins
+                d.setdefault("used_promos", {})[promo_code] = True
+                return d
+            if not atomic_update(target_uid, credit):
+                raise HTTPException(400, "Не удалось начислить монеты")
+            req_ref.update({"converted_to_coins": True, "credited_coins": total_coins, "promo_reward_applied": promo_reward})
+        else:
+            def upd(d):
+                inv = d.setdefault("inventory", {})
+                for item in to_give:
+                    new_item = make_inv_item(item)
+                    inv[new_item["uid"]] = new_item
+                return d
+            if not atomic_update(target_uid, upd): raise HTTPException(400, "Ошибка выдачи предметов игроку")
 
     update_data = {"status": status, "comment": comment}
     if status == "scheduled":
-        update_data["scheduled_at"] = sched_at
-        
+        update_data.update({"scheduled_at": sched_at, "reminder_30_sent": False,
+                            "reminder_10_sent": False, "reminder_due_sent": False})
     req_ref.update(update_data)
+    if status == "scheduled":
+        changed = req.get("status") == "scheduled" and int(req.get("scheduled_at", 0) or 0) != sched_at
+        await send_request_notice(str(req.get("user_uid", "")), "deposit", sched_at, changed)
+    elif status in ("approved", "rejected") and bot:
+        try:
+            label = "пополнения" if status == "approved" else "пополнения отклонена"
+            await bot.send_message(int(req.get("user_uid")), f"{'✅' if status == 'approved' else '❌'} <b>Заявка на {label}</b>\n\n" + (f"Начислено: <b>{int(req_ref.get().get('credited_coins', 0))} монет</b>." if status == "approved" and req_ref.get().get("converted_to_coins") else "Статус заявки обновлён."), parse_mode="HTML")
+        except Exception: log.exception("Deposit status notification failed")
     return {"ok": True}
 
 @app.post("/api/admin/lists/save")
@@ -2400,6 +2621,56 @@ async def admin_stats(user=Depends(require_admin)):
             "active_poll": {"question": poll.get("question") if poll else None,
                             "endsAt": poll.get("endsAt") if poll else None,
                             "totalVotes": sum(int(o.get("votes", 0)) for o in poll.get("options", [])) if poll else 0} if poll else None}
+
+@app.get("/api/admin/bot/config")
+async def admin_bot_config(user=Depends(require_admin)):
+    return get_bot_config()
+
+@app.post("/api/admin/bot/config")
+async def admin_bot_config_save(request: Request, user=Depends(require_admin)):
+    if not FIREBASE_OK: raise HTTPException(503)
+    body = await request.json()
+    welcome = str(body.get("welcome_text") or "").strip()[:4096]
+    photo = str(body.get("welcome_photo") or "").strip()[:512]
+    buttons = body.get("welcome_buttons") or []
+    if not welcome: raise HTTPException(400, "Текст приветствия не может быть пустым")
+    if not isinstance(buttons, list) or len(buttons) > 20: raise HTTPException(400, "Не более 20 кнопок")
+    clean = []
+    for b in buttons:
+        if not isinstance(b, dict): continue
+        label, url = str(b.get("text") or "").strip()[:48], str(b.get("url") or "").strip()[:512]
+        kind = "webapp" if b.get("type") == "webapp" else "url"
+        if label and url.startswith(("https://", "http://")): clean.append({"text": label, "url": url, "type": kind})
+    fbdb.reference("meta/bot_config").set({"welcome_text": welcome, "welcome_photo": photo, "welcome_buttons": clean, "updatedAt": int(time.time()*1000)})
+    return {"ok": True}
+
+@app.post("/api/admin/bot/broadcast")
+async def admin_bot_broadcast(request: Request, user=Depends(require_admin)):
+    if not bot: raise HTTPException(503, "Бот не запущен: проверь BOT_TOKEN")
+    if not FIREBASE_OK: raise HTTPException(503)
+    body = await request.json()
+    message_text = str(body.get("text") or "").strip()[:4096]
+    photo = str(body.get("photo") or "").strip()[:512]
+    buttons = body.get("buttons") or []
+    if not message_text and not photo: raise HTTPException(400, "Добавьте текст или фото")
+    keyboard = build_bot_keyboard(buttons if isinstance(buttons, list) else [])
+    users = fbdb.reference("users").get() or {}
+    sent = failed = 0
+    for uid in users:
+        try:
+            if photo and len(message_text) <= 1024:
+                await bot.send_photo(int(uid), photo=photo, caption=message_text, parse_mode="HTML", reply_markup=keyboard)
+            elif photo:
+                await bot.send_photo(int(uid), photo=photo)
+                if message_text: await bot.send_message(int(uid), message_text, parse_mode="HTML", reply_markup=keyboard, disable_web_page_preview=True)
+            else:
+                await bot.send_message(int(uid), message_text, parse_mode="HTML", reply_markup=keyboard, disable_web_page_preview=True)
+            sent += 1
+        except Exception:
+            failed += 1
+            log.warning("Broadcast failed for uid=%s", uid, exc_info=True)
+        await asyncio.sleep(0.04)
+    return {"ok": True, "sent": sent, "failed": failed}
 
 @app.post("/webhook/tg")
 async def tg_webhook(request: Request):
