@@ -670,8 +670,10 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: center;
-            gap: 5px;
+            justify-content: flex-start;
+            gap: 0;
+            padding: 6px 5px;
+            box-sizing: border-box;
             opacity: 0;
             pointer-events: none;
             transition: 0.25s;
@@ -700,16 +702,113 @@
             padding: 0 4px;
         }
 
+        .ld-overlay.upgrade {
+            justify-content: center;
+            gap: 5px;
+        }
+
         .ld-overlay.upgrade .ld-method-icon,
         .ld-overlay.upgrade .ld-method-text {
             color: var(--accent-blue);
         }
-        .ld-source-preview { display:flex; align-items:center; gap:7px; width:calc(100% - 12px); padding:6px; border:1px solid rgba(251,191,36,.3); border-radius:9px; background:rgba(18,20,29,.96); text-align:left; }
-        .ld-source-image { width:35px; height:35px; flex:0 0 35px; display:flex; align-items:center; justify-content:center; border-radius:7px; background:rgba(251,191,36,.1); font-size:22px; }
-        .ld-source-image img { width:100%; height:100%; object-fit:contain; }
-        .ld-source-preview small { display:block; color:var(--text-muted); font-size:7px; font-weight:900; letter-spacing:.5px; }
-        .ld-source-preview b { display:block; color:#fff; font-size:9px; line-height:1.2; max-height:24px; overflow:hidden; }
-        @media (min-width:1300px) { #pc-live-feed-panel .ld-source-preview { width:calc(100% - 18px); } #pc-live-feed-panel .ld-source-image { width:42px;height:42px;flex-basis:42px; } #pc-live-feed-panel .ld-source-preview small { font-size:8px; } #pc-live-feed-panel .ld-source-preview b { font-size:10px; } }
+
+        /* На телефоне картинка кейса и его название расположены друг под другом. */
+        .ld-source-preview {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 3px;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            padding: 5px 3px;
+            box-sizing: border-box;
+            border: 1px solid rgba(251,191,36,.3);
+            border-radius: 9px;
+            background: rgba(18,20,29,.96);
+            text-align: center;
+        }
+
+        .ld-source-image {
+            width: 25px;
+            height: 25px;
+            flex: 0 0 25px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 7px;
+            background: rgba(251,191,36,.1);
+            font-size: 18px;
+        }
+
+        .ld-source-image img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .ld-source-preview > div:last-child {
+            width: 100%;
+            min-width: 0;
+        }
+
+        .ld-source-preview small {
+            display: block;
+            color: var(--text-muted);
+            font-size: 6px;
+            line-height: 1.1;
+            font-weight: 900;
+            letter-spacing: .2px;
+        }
+
+        .ld-source-preview b {
+            display: -webkit-box;
+            color: #fff;
+            font-size: 8px;
+            line-height: 1.1;
+            max-height: 18px;
+            overflow: hidden;
+            overflow-wrap: anywhere;
+            white-space: normal;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+        }
+
+        /* На ПК блок остаётся компактным, но располагается горизонтально и сверху. */
+        @media (min-width:1300px) {
+            #pc-live-feed-panel .ld-overlay {
+                align-items: stretch;
+                padding: 7px;
+            }
+            #pc-live-feed-panel .ld-overlay.upgrade {
+                align-items: center;
+            }
+            #pc-live-feed-panel .ld-source-preview {
+                flex-direction: row;
+                justify-content: flex-start;
+                text-align: left;
+                gap: 9px;
+                width: 100%;
+                padding: 7px 9px;
+            }
+            #pc-live-feed-panel .ld-source-image {
+                width: 42px;
+                height: 42px;
+                flex-basis: 42px;
+            }
+            #pc-live-feed-panel .ld-source-preview small {
+                font-size: 8px;
+            }
+            #pc-live-feed-panel .ld-source-preview b {
+                font-size: 10px;
+                line-height: 1.2;
+                max-height: 2.4em;
+            }
+            #pc-live-feed-panel .ld-overlay .ld-method-icon { font-size: 23px; }
+            #pc-live-feed-panel .ld-overlay .ld-method-text { font-size: 11px; }
+        }
 
         .live-feed-empty {
             width: 100%;
@@ -7201,13 +7300,14 @@
         const caseImg = d.case_img || caseCfg.img || '';
         const casePreview = d.method !== 'upgrade' && caseName
             ? `<div class="ld-source-preview"><div class="ld-source-image">${caseImg ? `<img src="${window.escapeHtml(caseImg)}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span style="display:none">📦</span>` : '📦'}</div><div><small>ВЫПАЛО ИЗ КЕЙСА</small><b>${window.escapeHtml(caseName)}</b></div></div>` : '';
-        const caseTooltip = d.method !== 'upgrade' && caseName
-            ? ` title="${window.escapeHtml('Получен из кейса: ' + caseName)}"` : '';
-        return `<div class="live-drop-item" style="border-color:${bc}"${caseTooltip} onclick="window.BF.openProfile('${uid}','${nick}',${livePrice})">
+        const methodLabel = d.method === 'upgrade'
+            ? `<i class="fa-solid ${mi} ld-method-icon"></i><div class="ld-method-text">${ml}</div>`
+            : '';
+        return `<div class="live-drop-item" style="border-color:${bc}" onclick="window.BF.openProfile('${uid}','${nick}',${livePrice})">
             ${img}
             <div class="ld-name">${window.escapeHtml(d.itemName||'')}</div>
             <div class="ld-price"><i class="fa-solid fa-coins"></i> ${window.formatNum(livePrice)}</div>
-            <div class="ld-overlay ${m}"><i class="fa-solid ${mi} ld-method-icon"></i><div class="ld-method-text">${ml}</div>${casePreview}</div>
+            <div class="ld-overlay ${m}">${methodLabel}${casePreview}</div>
         </div>`;
     };
 
