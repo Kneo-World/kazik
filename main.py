@@ -1,4 +1,4 @@
-import os, json, hmac, hashlib, logging, random, time, re, uuid, math, asyncio
+import os, json, hmac, hashlib, logging, random, time, re, uuid, math, asyncio, contextvars
 import aiohttp
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qsl
@@ -20,6 +20,7 @@ from aiogram.types import LabeledPrice, BufferedInputFile
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("brainrots")
+DEMO_MODE = contextvars.ContextVar("brainfun_demo_mode", default=False)
 
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 WEBHOOK_URL = (os.getenv("WEBHOOK_URL") or "").strip().rstrip("/")
@@ -363,7 +364,94 @@ def is_admin(user) -> bool:
         return False
 
 def user_ref(uid: str):
-    return fbdb.reference(f"users/{uid}")
+    suffix = "/demo" if DEMO_MODE.get() else ""
+    return fbdb.reference(f"users/{uid}{suffix}")
+
+
+def log_user_activity(uid: str, action: str, details: dict | None = None):
+    """Store a compact, private activity history. Demo activity stays inside demo data."""
+    if not FIREBASE_OK:
+        return
+    try:
+        row = {"action": str(action)[:40], "details": details or {}, "ts": int(time.time() * 1000)}
+        if DEMO_MODE.get():
+            fbdb.reference(f"users/{uid}/demo/activity").push(row)
+        else:
+            fbdb.reference(f"user_activity/{uid}").push(row)
+    except Exception:
+        log.exception("Could not save activity uid=%s action=%s", uid, action)
+
+
+def tiktok_config() -> dict:
+    try:
+        cfg = fbdb.reference("meta/config/tiktokers").get() or {} if FIREBASE_OK else {}
+        return cfg if isinstance(cfg, dict) else {}
+    except Exception:
+        return {}
+
+
+def add_referral_event(uid: str, amount: int, title: str, description: str, kind: str):
+    if amount <= 0 or not FIREBASE_OK:
+        return
+    now = int(time.time() * 1000)
+    def upd(d):
+        d["ref_pending_earnings"] = int(d.get("ref_pending_earnings", 0) or 0) + amount
+        d["ref_earnings"] = int(d.get("ref_earnings", 0) or 0) + amount
+        stats = d.setdefault("stats", {})
+        stats["coinsReferralEarned"] = int(stats.get("coinsReferralEarned", 0) or 0) + amount
+        stats["totalEarned"] = int(stats.get("totalEarned", 0) or 0) + amount
+        events = d.setdefault("referral_events", {})
+        event_id = "re_" + uuid.uuid4().hex[:12]
+        events[event_id] = {"id": event_id, "amount": amount, "title": str(title)[:120],
+                            "description": str(description)[:240], "kind": kind, "ts": now}
+        # Keep the last 500 entries per account.
+        if len(events) > 500:
+            ordered = sorted(events.items(), key=lambda kv: int((kv[1] or {}).get("ts", 0)))
+            for old_id, _ in ordered[:len(events)-500]: events.pop(old_id, None)
+        return d
+    atomic_update(uid, upd)
+
+
+def apply_tiktoker_deposit_commission(invited_uid: str, base_value: int, request_id: str):
+    """Pay the configured TikToker share once for each approved deposit request."""
+    if DEMO_MODE.get() or base_value <= 0 or not FIREBASE_OK:
+        return
+    try:
+        invited = get_user_data(invited_uid, strict=True) or {}
+        ref_uid = str(invited.get("invited_by") or "")
+        if not ref_uid:
+            return
+        creator = get_user_data(ref_uid, strict=True) or {}
+        if not creator.get("is_tiktoker"):
+            return
+        cfg = tiktok_config()
+        if not cfg.get("deposit_share_enabled"):
+            return
+        pct = max(0.0, min(100.0, float(cfg.get("deposit_share_pct", 0) or 0)))
+        amount = int(base_value * pct / 100)
+        if amount <= 0:
+            return
+        now = int(time.time() * 1000)
+        marker = str(request_id)
+        def upd(d):
+            paid = d.setdefault("tiktoker_deposit_paid", {})
+            if marker in paid:
+                return None
+            paid[marker] = now
+            d["ref_pending_earnings"] = int(d.get("ref_pending_earnings", 0) or 0) + amount
+            d["ref_earnings"] = int(d.get("ref_earnings", 0) or 0) + amount
+            stats = d.setdefault("stats", {})
+            stats["coinsReferralEarned"] = int(stats.get("coinsReferralEarned", 0) or 0) + amount
+            stats["totalEarned"] = int(stats.get("totalEarned", 0) or 0) + amount
+            events = d.setdefault("referral_events", {})
+            eid = "re_" + uuid.uuid4().hex[:12]
+            events[eid] = {"id": eid, "amount": amount, "title": "Бонус TikToker за пополнение",
+                           "description": f"Реферал пополнил баланс на {base_value} монет. Ваша доля: {pct:g}% = {amount} монет.",
+                           "kind": "deposit_share", "ts": now, "referral_uid": invited_uid}
+            return d
+        atomic_update(ref_uid, upd)
+    except Exception:
+        log.exception("TikToker deposit commission failed for %s", request_id)
 
 def _default_user() -> dict:
     return {
@@ -371,7 +459,8 @@ def _default_user() -> dict:
         "used_promos": {}, "paid_ids": {}, "refUsed": False,
         "referralCaseAvailable": False, "referralCaseClaimed": False,
         "pending_topup_promo": None,
-        "invited_by": "", "ref_earnings": 0,
+        "invited_by": "", "referral_code": "", "ref_earnings": 0, "referral_events": {},
+        "is_tiktoker": False, "tiktoker_referral_bonus_paid": {},
         "ref_pending_earnings": 0, "ref_last_withdrawal_at": 0,
         "ref_earnings_by_user": {},
         "deposit_total_value": 0, "processed_deposit_requests": {},
@@ -437,13 +526,30 @@ def verify_init_data(init_data: str) -> dict | None:
     except Exception:
         return None
 
-async def current_user(x_telegram_init_data: str = Header(None)):
+async def current_user(request: Request, x_telegram_init_data: str = Header(None), x_bf_demo: str = Header(None)):
     user = verify_init_data(x_telegram_init_data or "")
     if not user:
         raise HTTPException(401, "invalid initData")
+    demo = str(x_bf_demo or "").lower() in ("1", "true", "yes")
+    if demo:
+        try:
+            enabled = bool((fbdb.reference("meta/config/demo_mode_enabled").get() or False) if FIREBASE_OK else False)
+        except Exception:
+            enabled = False
+        if not enabled:
+            raise HTTPException(403, "Демо-режим сейчас отключён администратором")
+        blocked = ("/api/create-invoice-link", "/api/deposit/request", "/api/deposit/cancel",
+                   "/api/withdraw/request", "/api/withdraw/exchange", "/api/withdraw/cancel",
+                   "/api/referral/withdraw", "/api/referral/create_promo", "/api/claim_referral",
+                   "/api/claim_promo", "/api/poll/vote")
+        if request.url.path in blocked:
+            raise HTTPException(403, "Это действие недоступно в демо-режиме")
+    DEMO_MODE.set(demo)
     return user
 
 async def require_admin(user=Depends(current_user)):
+    if DEMO_MODE.get():
+        raise HTTPException(403, "Выйдите из демо-режима для управления сайтом")
     if not is_admin(user):
         raise HTTPException(403, "admin only")
     return user
@@ -491,6 +597,8 @@ def make_inv_item(item: dict) -> dict:
 def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, price: int, method: str, user_id: str,
               case_id: str | None = None, case_name: str | None = None, upgrade_chance: float | None = None):
     """Publish a drop with its source details for live-feed tooltips and top-drop cards."""
+    if DEMO_MODE.get():
+        return False
     if not FIREBASE_OK:
         log.error("Live drop not saved: Firebase Admin is not initialized")
         return False
@@ -945,6 +1053,8 @@ async def on_paid(message: types.Message):
         log.error("Could not credit successful Stars payment uid=%s charge=%s", uid, charge_id)
         return
 
+    apply_tiktoker_deposit_commission(uid, total_coins, str(charge_id))
+    log_user_activity(uid, "stars_topup", {"stars": int(pack["stars"]), "coins": total_coins, "bonus": bonus_coins})
     msg = f"⭐ <b>Оплата прошла!</b>\n+{pack['coins']} монет начислено."
     if bonus_coins:
         msg += f"\n🎁 Промокод {promo_code}: +{bonus_coins} монет ({promo_reward}%)."
@@ -1114,6 +1224,8 @@ async def api_public_config():
         "rocket_min_crash": (cfg.get("rocket_min_crash", 1.2) if isinstance(cfg, dict) else 1.2),
         "rocket_max_crash": (cfg.get("rocket_max_crash", 5.0) if isinstance(cfg, dict) else 5.0),
         "maintenance": maintenance if isinstance(maintenance, dict) else {},
+        "demo_mode_enabled": bool(cfg.get("demo_mode_enabled", False)) if isinstance(cfg, dict) else False,
+        "pc_banners": cfg.get("pc_banners", []) if isinstance(cfg, dict) and isinstance(cfg.get("pc_banners", []), list) else [],
     }
 
 @app.post("/api/admin/config")
@@ -1124,8 +1236,17 @@ async def api_admin_config_save(request: Request, user=Depends(require_admin)):
     cfg_ref = fbdb.reference("meta/config")
     current = cfg_ref.get() or {}
     if not isinstance(current, dict): current = {}
-    for key in ("logo_url", "rocket_min_crash", "rocket_max_crash"):
-        if key in body: current[key] = body[key]
+    for key in ("logo_url", "rocket_min_crash", "rocket_max_crash", "demo_mode_enabled"):
+        if key in body: current[key] = bool(body[key]) if key == "demo_mode_enabled" else body[key]
+    if "pc_banners" in body and isinstance(body.get("pc_banners"), list):
+        clean_banners = []
+        for raw_banner in body["pc_banners"][:20]:
+            banner = str(raw_banner or "").strip()
+            if banner.startswith(("https://", "http://")) and len(banner) <= 1000:
+                clean_banners.append(banner)
+            elif re.match(r"^data:image/(jpeg|png|webp);base64,", banner) and len(banner) <= 1100000:
+                clean_banners.append(banner)
+        current["pc_banners"] = clean_banners
     maintenance = body.get("maintenance")
     if isinstance(maintenance, dict):
         title = str(maintenance.get("title") or "Технический перерыв")[:100]
@@ -1312,7 +1433,23 @@ async def api_open_case(request: Request, user=Depends(current_user)):
         if r["type"] != "coin":
             push_drop(nick, r["item"]["id"], r["item"]["name"], r["item"]["img"], r["item"]["price"],
                       "case", uid, case_id=case_type, case_name=case_cfg.get("name", case_type))
-
+    if price > 0 and case_cfg.get("tiktoker_share_enabled") and case_cfg.get("tiktoker_uid") and not DEMO_MODE.get():
+        creator_uid = str(case_cfg.get("tiktoker_uid"))
+        creator = get_user_data(creator_uid, strict=True) or {}
+        creator_pct = max(0.0, min(100.0, float(case_cfg.get("tiktoker_share_pct", 0) or 0)))
+        creator_amount = int(price * creator_pct / 100)
+        if creator.get("is_tiktoker") and creator_amount > 0:
+            unit_price = int(case_cfg.get("price", 0) or 0)
+            add_referral_event(creator_uid, creator_amount,
+                f"Доход с кейса: {case_cfg.get('name', case_type)}",
+                f"Игрок {nick} открыл кейс «{case_cfg.get('name', case_type)}» ×{multiplier}. Вам начислено {creator_pct:g}% от стоимости открытий ({unit_price} × {multiplier} = {price} монет) = {creator_amount} монет.",
+                "case_share")
+    log_user_activity(uid, "case_open", {"case_id": case_type, "case_name": case_cfg.get("name", case_type),
+                                          "price": price, "multiplier": multiplier,
+                                          "results": [{"type": r.get("type"), "name": r.get("item", {}).get("name") if r.get("type") == "item" else "Монеты",
+                                                       "item_id": r.get("item", {}).get("id") if r.get("type") == "item" else "",
+                                                       "img": r.get("item", {}).get("img") if r.get("type") == "item" else "",
+                                                       "amount": r.get("amount") if r.get("type") == "coin" else r.get("item", {}).get("price")} for r in results]})
     new_data = get_user_data(uid)
     return {"ok": True, "results": results, "balance": new_data["balance"],
             "inventory": new_data["inventory"], "lastFree": new_data.get("lastFree", 0),
@@ -1324,6 +1461,7 @@ async def api_sell_item(request: Request, user=Depends(current_user)):
     item_uid = body.get("uid", "")
     if not item_uid: raise HTTPException(400, "Не указан предмет")
     uid = str(user["id"])
+    before_item = (get_user_data(uid).get("inventory", {}) or {}).get(item_uid, {})
     items_dict = get_items_dict()
     def upd(d):
         inv = d.get("inventory", {})
@@ -1337,24 +1475,29 @@ async def api_sell_item(request: Request, user=Depends(current_user)):
         return d
     if not atomic_update(uid, upd): raise HTTPException(400, "Ошибка продажи")
     data = get_user_data(uid)
+    log_user_activity(uid, "sell_item", {"uid": item_uid, "name": before_item.get("name", before_item.get("id", "Предмет")),
+                                           "price": int(before_item.get("price", 0) or 0)})
     return {"ok": True, "balance": data["balance"], "inventory": data["inventory"]}
 
 @app.post("/api/sell_all")
 async def api_sell_all(request: Request, user=Depends(current_user)):
     uid = str(user["id"])
     items_dict = get_items_dict()
+    summary = {"total": 0, "count": 0}
     def upd(d):
         inv = d.get("inventory", {})
         sellable = {k:v for k,v in inv.items() if not v.get("withdraw_request")}
         if not sellable: return None
         total = sum(int(i.get("price") if i.get("mutation_id") else items_dict.get(i.get("id"), {}).get("price", i.get("price", 0))) for i in sellable.values())
         count = len(sellable)
+        summary.update({"total": total, "count": count})
         for k in sellable: del inv[k]
         d["balance"] = int(d.get("balance", 0)) + total
         d["stats"]["itemsSold"] = int(d["stats"].get("itemsSold", 0)) + count
         return d
     if not atomic_update(uid, upd): raise HTTPException(400, "Нечего продавать")
     data = get_user_data(uid)
+    log_user_activity(uid, "sell_all", summary)
     return {"ok": True, "balance": data["balance"], "inventory": data["inventory"]}
 
 @app.post("/api/shop/buy")
@@ -1443,6 +1586,11 @@ async def api_upgrade(request: Request, user=Depends(current_user)):
                   target["price"], "upgrade", uid, upgrade_chance=chance)
     else:
         apply_referral_earnings(uid, total)
+    log_user_activity(uid, "upgrade", {"success": success, "chance": round(chance, 2), "input_value": total,
+                                        "input_items": [{"name": inv[iuid].get("name", inv[iuid].get("id", "Предмет")),
+                                                         "price": int(inv[iuid].get("price", 0) or 0)} for iuid in input_uids if iuid in inv],
+                                        "target": target.get("name"), "target_id": target.get("id"),
+                                        "target_img": target.get("img"), "target_price": target.get("price")})
     new_data = get_user_data(uid)
     return {"ok": True, "success": success, "chance": chance, "target": target,
             "balance": new_data["balance"], "inventory": new_data["inventory"]}
@@ -1662,7 +1810,13 @@ async def api_claim_promo(request: Request, user=Depends(current_user)):
 async def api_claim_referral(request: Request, user=Depends(current_user)):
     body = await request.json()
     ref_id = str(body.get("ref_id", "")).strip()
+    ref_code = str(body.get("ref_code", "")).strip().upper()
     uid = str(user["id"])
+    if ref_code:
+        if not re.match(r"^[A-Z0-9_]{3,20}$", ref_code):
+            raise HTTPException(400, "Неверный реферальный код")
+        all_users = fbdb.reference("users").get() or {}
+        ref_id = ref_code if ref_code.isdigit() and ref_code in all_users else next((str(k) for k, v in all_users.items() if isinstance(v, dict) and str(v.get("referral_code", "")).upper() == ref_code), "")
     if not ref_id or not ref_id.isdigit() or ref_id == uid:
         raise HTTPException(400, "Неверная реферальная ссылка")
     if not get_user_data(ref_id, strict=True):
@@ -1689,26 +1843,33 @@ async def api_claim_referral(request: Request, user=Depends(current_user)):
     now_ms = int(time.time() * 1000)
     invited_name = str(user.get("first_name") or user.get("username") or f"Игрок #{uid}")[:64]
     invited_username = str(user.get("username") or "")[:40]
+    cfg = tiktok_config()
+    inviter_data = get_user_data(ref_id, strict=True) or {}
+    tiktok_bonus = max(0, min(100000, int(cfg.get("referral_bonus", 10) or 0))) if inviter_data.get("is_tiktoker") else 0
+    base_bonus = 4
+    total_ref_bonus = base_bonus + tiktok_bonus
     def upd2(d):
         d["referrals"] = int(d.get("referrals", 0)) + 1
-        # The inviter's signup reward goes into the same 3-day withdrawable pool.
-        d["ref_pending_earnings"] = int(d.get("ref_pending_earnings", 0) or 0) + 4
-        d["ref_earnings"] = int(d.get("ref_earnings", 0) or 0) + 4
-        d["stats"]["coinsReferralEarned"] = int(d["stats"].get("coinsReferralEarned", 0)) + 4
-        d["stats"]["totalEarned"] = int(d["stats"].get("totalEarned", 0)) + 4
+        d["ref_pending_earnings"] = int(d.get("ref_pending_earnings", 0) or 0) + total_ref_bonus
+        d["ref_earnings"] = int(d.get("ref_earnings", 0) or 0) + total_ref_bonus
+        d["stats"]["coinsReferralEarned"] = int(d["stats"].get("coinsReferralEarned", 0)) + total_ref_bonus
+        d["stats"]["totalEarned"] = int(d["stats"].get("totalEarned", 0)) + total_ref_bonus
         ledger = d.setdefault("ref_earnings_by_user", {})
         old_entry = ledger.get(uid, {})
         if not isinstance(old_entry, dict): old_entry = {}
-        ledger[uid] = {
-            "uid": uid,
-            "name": invited_name,
-            "username": invited_username,
-            "earned": int(old_entry.get("earned", 0) or 0) + 4,
-            "last_earned_at": now_ms,
-        }
+        ledger[uid] = {"uid": uid, "name": invited_name, "username": invited_username,
+                       "earned": int(old_entry.get("earned", 0) or 0) + total_ref_bonus,
+                       "last_earned_at": now_ms}
+        if tiktok_bonus:
+            events = d.setdefault("referral_events", {})
+            eid = "re_" + uuid.uuid4().hex[:12]
+            events[eid] = {"id": eid, "amount": tiktok_bonus, "title": "Одноразовый бонус TikToker за реферала",
+                           "description": f"За регистрацию реферала {invited_name} начислено дополнительно {tiktok_bonus} монет.",
+                           "kind": "tiktoker_signup", "ts": now_ms, "referral_uid": uid}
         return d
     atomic_update(ref_id, upd2)
-    return {"ok": True, "bonus": 2, "referralCaseAvailable": True}
+    log_user_activity(uid, "referral_joined", {"referrer_uid": ref_id})
+    return {"ok": True, "bonus": 2, "tiktoker_bonus": tiktok_bonus, "referralCaseAvailable": True}
 
 @app.get("/api/user_profile/{target_uid}")
 async def api_user_profile(target_uid: str, user=Depends(current_user)):
@@ -1785,6 +1946,44 @@ async def api_toggle_medals(request: Request, user=Depends(current_user)):
     atomic_update(uid, upd)
     return {"ok": True, "hidden": hidden}
 
+@app.post("/api/referral/code")
+async def api_referral_set_code(request: Request, user=Depends(current_user)):
+    if DEMO_MODE.get(): raise HTTPException(403, "В демо-режиме нельзя менять настоящий реферальный код")
+    body = await request.json()
+    code = str(body.get("code", "")).strip().upper()
+    if not re.match(r"^[A-Z0-9_]{3,20}$", code):
+        raise HTTPException(400, "Код: 3–20 символов, только A–Z, 0–9 и _")
+    uid = str(user["id"])
+    users = fbdb.reference("users").get() or {}
+    if code in users and str(code) != uid:
+        raise HTTPException(409, "Этот реферальный код уже занят")
+    for other_uid, entry in users.items():
+        if str(other_uid) != uid and isinstance(entry, dict) and str(entry.get("referral_code", "")).upper() == code:
+            raise HTTPException(409, "Этот реферальный код уже занят")
+    code_ref = fbdb.reference(f"meta/reserved_referral_codes/{code}")
+    reserve = {"ok": False}
+    def reserve_tx(current):
+        reserve["ok"] = False
+        if current and str(current) != uid: return None
+        reserve["ok"] = True
+        return uid
+    code_ref.transaction(reserve_tx)
+    if not reserve["ok"]: raise HTTPException(409, "Этот реферальный код уже занят")
+    old_code = str((users.get(uid) or {}).get("referral_code", "")).upper()
+    def upd(d):
+        d["referral_code"] = code
+        return d
+    if not atomic_update(uid, upd):
+        try: code_ref.delete()
+        except Exception: pass
+        raise HTTPException(500, "Не удалось сохранить код")
+    if old_code and old_code != code:
+        try:
+            old_ref = fbdb.reference(f"meta/reserved_referral_codes/{old_code}")
+            if str(old_ref.get() or "") == uid: old_ref.delete()
+        except Exception: pass
+    return {"ok": True, "code": code, "invite_link": f"https://t.me/{BOT_USERNAME}?startapp=refcode_{code}"}
+
 @app.get("/api/referral/info")
 async def api_referral_info(user=Depends(current_user)):
     uid = str(user["id"])
@@ -1826,25 +2025,25 @@ async def api_referral_info(user=Depends(current_user)):
     now_ms = int(time.time() * 1000)
     last_withdrawal = int(data.get("ref_last_withdrawal_at", 0) or 0)
     next_withdrawal = last_withdrawal + REFERRAL_WITHDRAW_COOLDOWN_MS if last_withdrawal else 0
-    deposit_value = get_user_qualifying_deposit_value(uid, data)
-    deposit_required = get_garama_price() * 2
-    deposit_remaining = max(0, deposit_required - deposit_value)
     cooldown_ready = not next_withdrawal or now_ms >= next_withdrawal
+    referral_code = str(data.get("referral_code") or uid)
+    referral_events = list((data.get("referral_events") or {}).values()) if isinstance(data.get("referral_events"), dict) else []
+    referral_events.sort(key=lambda x: int(x.get("ts", 0) or 0), reverse=True)
     return {
         "referrals": invited, "level": lvl, "next_level": next_lvl,
         "ref_earnings": int(data.get("ref_earnings", 0) or 0),
         "ref_pending_earnings": int(data.get("ref_pending_earnings", 0) or 0),
         "ref_last_withdrawal_at": last_withdrawal,
         "ref_next_withdrawal_at": next_withdrawal,
-        "ref_deposit_value": deposit_value,
-        "ref_deposit_required": deposit_required,
-        "ref_deposit_remaining": deposit_remaining,
-        "ref_can_withdraw": bool(int(data.get("ref_pending_earnings", 0) or 0) > 0 and deposit_remaining <= 0 and cooldown_ready),
+        "referral_code": referral_code,
+        "is_tiktoker": bool(data.get("is_tiktoker")),
+        "referral_events": referral_events[:100],
+        "ref_can_withdraw": bool(int(data.get("ref_pending_earnings", 0) or 0) > 0 and cooldown_ready),
         "invitees": invited_players,
         "levels": REFERRAL_LEVELS,
         "my_promos": my_promo_list,
         "bot_username": BOT_USERNAME,
-        "invite_link": f"https://t.me/{BOT_USERNAME}?startapp=ref_{uid}",
+        "invite_link": f"https://t.me/{BOT_USERNAME}?startapp=refcode_{referral_code}",
     }
 
 @app.post("/api/referral/withdraw")
@@ -1853,19 +2052,11 @@ async def api_referral_withdraw(user=Depends(current_user)):
         raise HTTPException(503, "Реферальная система временно недоступна")
     uid = str(user["id"])
     now_ms = int(time.time() * 1000)
-    deposit_required = get_garama_price() * 2
-    starting_data = get_user_data(uid)
-    deposited_value = get_user_qualifying_deposit_value(uid, starting_data)
     result = {"ok": False, "amount": 0, "next_withdrawal_at": 0, "error": "Нет монет для вывода"}
     def upd(d):
         pending = int(d.get("ref_pending_earnings", 0) or 0)
         last = int(d.get("ref_last_withdrawal_at", 0) or 0)
         next_at = last + REFERRAL_WITHDRAW_COOLDOWN_MS if last else 0
-        deposited = deposited_value
-        if deposited < deposit_required:
-            result["error"] = f"Для вывода сначала пополните аккаунт брейнротами на сумму не менее {deposit_required} монет (стоимость двух Garama). Сейчас подтверждено: {deposited}."
-            result["next_withdrawal_at"] = next_at
-            return None
         if pending <= 0:
             result["error"] = "Пока нет заработанных реферальных монет"
             result["next_withdrawal_at"] = next_at
@@ -2340,7 +2531,16 @@ async def admin_case_save(request: Request, user=Depends(require_admin)):
         "coinChance": max(0, min(100, float(body.get("coinChance", 0)))),
         "coins": body.get("coins", []),
         "items": body.get("items", []),
+        "tiktoker_share_enabled": bool(body.get("tiktoker_share_enabled", False)),
+        "tiktoker_uid": str(body.get("tiktoker_uid", ""))[:32],
+        "tiktoker_share_pct": max(0.0, min(100.0, float(body.get("tiktoker_share_pct", 0) or 0))),
     }
+    if case["tiktoker_share_enabled"]:
+        creator = get_user_data(case["tiktoker_uid"], strict=True) if case["tiktoker_uid"] else None
+        if not creator or not creator.get("is_tiktoker"):
+            raise HTTPException(400, "Выберите пользователя, которому админ назначил статус TikToker")
+        if case["price"] <= 0 or case["tiktoker_share_pct"] <= 0:
+            raise HTTPException(400, "Для реферального кейса укажите цену и процент больше 0")
     fbdb.reference(f"meta/cases/{cid}").set(case)
     return {"ok": True, "case": case}
 
@@ -2894,6 +3094,9 @@ async def admin_deposit_update(request: Request, user=Depends(require_admin)):
                         "base_value": used_base_value, "promo_reward_applied": used_promo_reward,
                         "promo_bonus_coins": max(0, credited - used_base_value),
                         "processed_at": int(time.time() * 1000)})
+        if not applied.get("already"):
+            apply_tiktoker_deposit_commission(target_uid, used_base_value, rid)
+        log_user_activity(target_uid, "deposit_approved", {"request_id": rid, "coins": credited, "base_value": used_base_value})
 
     update_data = {"status": status, "comment": comment}
     if status == "scheduled":
@@ -2958,6 +3161,8 @@ async def admin_players(user=Depends(require_admin)):
                 "cases_opened": cases_opened,
                 "referrals": referrals,
                 "ref_earnings": ref_earnings,
+                "is_tiktoker": bool(entry.get("is_tiktoker")),
+                "referral_code": str(entry.get("referral_code") or ""),
                 "last_seen": last_seen,
                 "is_online": bool(pres and last_seen >= int(time.time() * 1000) - 90000),
             })
@@ -2967,6 +3172,112 @@ async def admin_players(user=Depends(require_admin)):
         log.exception("Could not load full admin players list")
         raise HTTPException(500, "Не удалось загрузить список игроков")
 
+
+@app.get("/api/admin/tiktokers")
+async def admin_tiktokers(user=Depends(require_admin)):
+    users = fbdb.reference("users").get() or {} if FIREBASE_OK else {}
+    rows = []
+    for uid, entry in users.items():
+        if isinstance(entry, dict) and entry.get("is_tiktoker"):
+            rows.append({"uid": str(uid), "name": str(entry.get("first_name") or "Игрок"), "username": str(entry.get("username") or "")})
+    rows.sort(key=lambda x: x["name"].lower())
+    return {"tiktokers": rows, "config": tiktok_config()}
+
+@app.post("/api/admin/tiktoker/set")
+async def admin_tiktoker_set(request: Request, user=Depends(require_admin)):
+    body = await request.json()
+    uid = str(body.get("uid", "")).strip()
+    enabled = bool(body.get("enabled"))
+    if not uid or not get_user_data(uid, strict=True): raise HTTPException(404, "Игрок не найден")
+    fbdb.reference(f"users/{uid}/is_tiktoker").set(enabled)
+    cfg_ref = fbdb.reference("meta/config/tiktokers")
+    cfg = cfg_ref.get() or {}
+    cfg["referral_bonus"] = max(0, min(100000, int(body.get("referral_bonus", cfg.get("referral_bonus", 10)) or 0)))
+    cfg_ref.set(cfg)
+    return {"ok": True, "uid": uid, "enabled": enabled, "config": cfg}
+
+@app.post("/api/admin/tiktoker/config")
+async def admin_tiktoker_config(request: Request, user=Depends(require_admin)):
+    body = await request.json()
+    cfg = {"referral_bonus": max(0, min(100000, int(body.get("referral_bonus", 10) or 0))),
+           "deposit_share_enabled": bool(body.get("deposit_share_enabled")),
+           "deposit_share_pct": max(0.0, min(100.0, float(body.get("deposit_share_pct", 0) or 0)))}
+    fbdb.reference("meta/config/tiktokers").set(cfg)
+    return {"ok": True, "config": cfg}
+
+@app.get("/api/admin/referrals")
+async def admin_all_referrals(user=Depends(require_admin)):
+    users = fbdb.reference("users").get() or {} if FIREBASE_OK else {}
+    rows = []
+    for owner_uid, owner in users.items():
+        if not isinstance(owner, dict): continue
+        invitees = []
+        for invited_uid, invited in users.items():
+            if isinstance(invited, dict) and str(invited.get("invited_by") or "") == str(owner_uid):
+                invitees.append({"uid": str(invited_uid), "name": str(invited.get("first_name") or "Игрок"),
+                                 "username": str(invited.get("username") or ""), "created_at": int(invited.get("created_at", 0) or 0)})
+        if invitees or owner.get("is_tiktoker"):
+            rows.append({"uid": str(owner_uid), "name": str(owner.get("first_name") or "Игрок"),
+                         "username": str(owner.get("username") or ""), "is_tiktoker": bool(owner.get("is_tiktoker")),
+                         "referral_code": str(owner.get("referral_code") or owner_uid),
+                         "ref_earnings": int(owner.get("ref_earnings", 0) or 0),
+                         "ref_pending_earnings": int(owner.get("ref_pending_earnings", 0) or 0), "invitees": invitees})
+    rows.sort(key=lambda x: len(x["invitees"]), reverse=True)
+    return {"referrers": rows}
+
+@app.get("/api/admin/player/{target_uid}")
+async def admin_player_detail(target_uid: str, user=Depends(require_admin)):
+    data = get_user_data(target_uid, strict=True)
+    if data is None: raise HTTPException(404, "Игрок не найден")
+    inventory = list((data.get("inventory") or {}).values())
+    inventory.sort(key=lambda x: int(x.get("price", 0) or 0), reverse=True)
+    activity = fbdb.reference(f"user_activity/{target_uid}").get() or {}
+    if not isinstance(activity, dict): activity = {}
+    history = list(activity.values())
+    history.sort(key=lambda x: int(x.get("ts", 0) or 0), reverse=True)
+    return {"uid": target_uid, "name": data.get("first_name", "Игрок"), "username": data.get("username", ""),
+            "balance": int(data.get("balance", 0) or 0), "inventory": inventory,
+            "referrals": int(data.get("referrals", 0) or 0), "is_tiktoker": bool(data.get("is_tiktoker")),
+            "invitees": [{"uid": str(k), "name": str(v.get("first_name") or "Игрок"), "username": str(v.get("username") or "")}
+                         for k, v in (fbdb.reference("users").get() or {}).items() if isinstance(v, dict) and str(v.get("invited_by") or "") == target_uid],
+            "activity": history[:1000]}
+
+@app.get("/api/activity/my")
+async def api_my_activity(user=Depends(current_user)):
+    uid = str(user["id"])
+    path = f"users/{uid}/demo/activity" if DEMO_MODE.get() else f"user_activity/{uid}"
+    rows = fbdb.reference(path).get() or {} if FIREBASE_OK else {}
+    if not isinstance(rows, dict): rows = {}
+    history = list(rows.values())
+    history.sort(key=lambda x: int(x.get("ts", 0) or 0), reverse=True)
+    return {"activity": history[:15]}
+
+@app.post("/api/demo/grant")
+async def api_demo_grant(request: Request, user=Depends(current_user)):
+    if not DEMO_MODE.get(): raise HTTPException(403, "Сначала включите демо-режим")
+    body = await request.json()
+    coins = max(0, min(100000000, int(body.get("coins", 0) or 0)))
+    item_id = str(body.get("item_id", ""))
+    quantity = max(0, min(100, int(body.get("quantity", 0) or 0)))
+    item = get_items_dict().get(item_id) if item_id else None
+    if quantity and not item: raise HTTPException(400, "Выберите существующий брейнрот")
+    uid = str(user["id"])
+    def upd(d):
+        d["balance"] = int(d.get("balance", 0) or 0) + coins
+        for _ in range(quantity):
+            it = make_inv_item(item)
+            d.setdefault("inventory", {})[it["uid"]] = it
+        d.setdefault("demo_stats", {})["granted_coins"] = int(d.setdefault("demo_stats", {}).get("granted_coins", 0) or 0) + coins
+        return d
+    if not atomic_update(uid, upd): raise HTTPException(500, "Не удалось выдать демо-награду")
+    return {"ok": True, "balance": get_user_data(uid)["balance"], "inventory": get_user_data(uid)["inventory"]}
+
+@app.post("/api/demo/reset")
+async def api_demo_reset(user=Depends(current_user)):
+    if not DEMO_MODE.get(): raise HTTPException(403, "Сначала включите демо-режим")
+    uid = str(user["id"])
+    user_ref(uid).set(_default_user())
+    return {"ok": True}
 
 @app.get("/api/admin/stats")
 async def admin_stats(user=Depends(require_admin)):
