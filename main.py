@@ -595,7 +595,7 @@ def make_inv_item(item: dict) -> dict:
     return {**item, "uid": uid}
 
 def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, price: int, method: str, user_id: str,
-              case_id: str | None = None, case_name: str | None = None, upgrade_chance: float | None = None):
+              case_id: str | None = None, case_name: str | None = None, case_img: str | None = None, upgrade_chance: float | None = None):
     """Publish a drop with its source details for live-feed tooltips and top-drop cards."""
     if DEMO_MODE.get():
         return False
@@ -618,6 +618,7 @@ def push_drop(nick: str, item_id: str, item_name: str, item_img: str | None, pri
         if normalized_method == "case":
             drop["case_id"] = str(case_id or "")
             drop["case_name"] = str(case_name or case_id or "Кейс")[:100]
+            drop["case_img"] = str(case_img or "")[:1000]
         elif upgrade_chance is not None:
             drop["upgrade_chance"] = round(max(0.0, min(100.0, float(upgrade_chance))), 2)
         # push() generates a collision-safe key even when many users win in one millisecond.
@@ -658,6 +659,7 @@ def get_user_top_drop(user_id: str) -> dict | None:
                 "method": "upgrade" if entry.get("method") == "upgrade" else "case",
                 "case_id": str(entry.get("case_id") or ""),
                 "case_name": str(entry.get("case_name") or ""),
+                "case_img": str(entry.get("case_img") or ""),
                 "upgrade_chance": entry.get("upgrade_chance"),
                 "user_id": str(user_id),
                 "ts": int(entry.get("ts", 0) or 0),
@@ -1138,6 +1140,7 @@ async def api_recent_drops():
                 "method": "upgrade" if drop.get("method") == "upgrade" else "case",
                 "case_id": str(drop.get("case_id") or ""),
                 "case_name": str(drop.get("case_name") or ""),
+                "case_img": str(drop.get("case_img") or ""),
                 "upgrade_chance": drop.get("upgrade_chance"),
                 "user_id": str(drop.get("user_id") or ""),
                 "ts": int(drop.get("ts", 0) or 0),
@@ -1432,7 +1435,7 @@ async def api_open_case(request: Request, user=Depends(current_user)):
     for r in results:
         if r["type"] != "coin":
             push_drop(nick, r["item"]["id"], r["item"]["name"], r["item"]["img"], r["item"]["price"],
-                      "case", uid, case_id=case_type, case_name=case_cfg.get("name", case_type))
+                      "case", uid, case_id=case_type, case_name=case_cfg.get("name", case_type), case_img=case_cfg.get("img", ""))
     if price > 0 and case_cfg.get("tiktoker_share_enabled") and case_cfg.get("tiktoker_uid") and not DEMO_MODE.get():
         creator_uid = str(case_cfg.get("tiktoker_uid"))
         creator = get_user_data(creator_uid, strict=True) or {}
