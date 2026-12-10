@@ -3216,14 +3216,23 @@
         /* ========================================== */
         /* ПК ЛАЙАУТ                                  */
         /* ========================================== */
-        .pc-top-bar {
-            display: none;
-        }
+        .pc-top-bar { display: none; }
+        .bf-demo-active .balance-plus, .bf-demo-active #section-withdraw button, .bf-demo-active #section-deposit button, .bf-demo-active #section-donate button { pointer-events:none !important; opacity:.35 !important; }
+        .bf-demo-active .withdraw-btn { display:none !important; }
+        .bf-demo-active #section-withdraw::before { content:'Демо-режим: вывод отключён'; display:block; padding:10px; margin-bottom:10px; border:1px solid var(--accent-gold); border-radius:10px; color:var(--accent-gold); font-size:12px; }
+        .bf-demo-active #section-deposit::before, .bf-demo-active #section-donate::before { content:'Демо-режим: пополнение отключено'; display:block; padding:10px; margin-bottom:10px; border:1px solid var(--accent-gold); border-radius:10px; color:var(--accent-gold); font-size:12px; }
 
         @media (min-width: 1024px) {
-            body {
-                padding-top: 70px;
-            }
+            body { padding-top: 70px; }
+            .section { max-width: 1040px; }
+            #section-cases { max-width: 820px; }
+            #mobile-live-feed-section { position:static; width:auto; max-height:none; overflow:visible; z-index:auto; margin-bottom:15px; }
+            #mobile-live-feed-section .live-feed { max-height:none; overflow:visible; display:flex; flex-wrap:wrap; }
+            #pc-banner-rail { display:none; }
+            #pc-banner-frame { width:100%; height:170px; border-radius:14px; object-fit:cover; background:var(--bg-card); border:1px solid var(--border); }
+            #pc-banner-controls { display:flex; gap:6px; justify-content:center; margin-top:6px; }
+            #pc-banner-controls button { padding:5px 10px; }
+            .section:not(#section-cases) { max-width:820px; }
 
             .top-bar { display: none; }
             .sidebar { display: none; }
@@ -3440,6 +3449,17 @@
                 margin: 0 auto 20px;
                 grid-template-columns: repeat(4, 1fr);
             }
+        }
+
+        @media (min-width: 1300px) {
+            #mobile-live-feed-section { display:none !important; }
+            #pc-live-feed-panel { display:block !important; position:fixed; left:18px; top:88px; width:210px; max-height:calc(100vh - 110px); overflow:hidden; z-index:80; margin:0; padding:12px; background:var(--bg-card); border:1px solid var(--border); border-radius:15px; }
+            #pc-live-feed-panel .live-feed { max-height:calc(100vh - 185px); overflow-y:auto; display:flex; flex-direction:column; }
+            .live-drop-item { width:100%; min-height:76px; display:grid; grid-template-columns:48px minmax(0,1fr); grid-template-rows:auto auto; align-items:center; }
+            .live-drop-item > img, .live-drop-item > .emoji-fallback { grid-row:1 / span 2; width:42px; height:42px; }
+            .live-drop-item .ld-name,.live-drop-item .ld-price { text-align:left; }
+            #pc-banner-rail { display:block; position:fixed; right:18px; top:88px; width:230px; z-index:80; }
+            #section-cases { max-width:760px; }
         }
 
         @media (min-width: 1400px) {
@@ -3778,6 +3798,14 @@
         </div>
     </div>
 </div>
+<div id="pc-live-feed-panel" style="display:none;">
+    <div class="live-feed-title"><span class="live-dot"></span> Последние дропы</div>
+    <div class="live-feed" id="pc-live-feed"><div class="live-feed-empty">Загрузка...</div></div>
+</div>
+<div id="pc-banner-rail" style="display:none;">
+    <img id="pc-banner-frame" src="" alt="Баннер">
+    <div id="pc-banner-controls"><button class="btn small" onclick="window.rotatePcBanner(-1)">‹</button><span id="pc-banner-counter" style="font-size:10px;color:var(--text-muted);align-self:center;"></span><button class="btn small" onclick="window.rotatePcBanner(1)">›</button></div>
+</div>
 
 <!-- ========================================== -->
 <!-- ВЕРХНЯЯ ПАНЕЛЬ (МОБИЛЬНАЯ)                 -->
@@ -4018,11 +4046,17 @@
                 <div style="margin-top:6px;">Приглашено: <b id="ref-invited" style="color:var(--text-main)">0</b></div>
                 <div style="margin-top:2px;">Заработано за всё время: <b id="ref-earnings" style="color:var(--accent-gold)">0</b></div>
                 <div style="margin-top:2px;">Доступно к выводу: <b id="ref-pending-earnings" style="color:var(--accent-green)">0</b></div>
-                <div id="ref-deposit-requirement" style="margin-top:5px;font-size:10px;color:var(--accent-gold);line-height:1.45;">Для вывода сначала нужно пополнить на сумму двух Garama.</div>
+                <div style="margin-top:5px;font-size:10px;color:var(--text-muted);line-height:1.45;">Вывод реферальных монет доступен один раз в 3 дня. Минимального пополнения нет.</div>
                 <div class="ref-progress"><div class="ref-progress-bar" id="ref-progress-bar" style="width:0%"></div></div>
                 <div id="ref-next-hint" style="margin-top:4px;font-size:10px;"></div>
             </div>
         </div>
+        <div style="font-size:11px;color:var(--text-muted);margin:12px 0 6px;font-weight:700;">ВАШ РЕФЕРАЛЬНЫЙ КОД:</div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;">
+            <input id="ref-custom-code" maxlength="20" placeholder="MYCODE" style="text-transform:uppercase;min-width:0;">
+            <button class="btn gold" onclick="window.saveReferralCode()">СОХРАНИТЬ</button>
+        </div>
+        <div style="font-size:10px;color:var(--text-muted);margin:5px 0 10px;">3–20 символов: латинские буквы, цифры и _. Код должен быть свободен.</div>
         <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;font-weight:700;">ВАША ССЫЛКА:</div>
         <div class="ref-link-box" id="ref-link">—</div>
         <button class="btn gold small" onclick="window.copyRefLink()" style="width:100%;"><i class="fa-solid fa-copy"></i> СКОПИРОВАТЬ</button>
@@ -4034,6 +4068,10 @@
     <div class="ref-card">
         <div style="font-size:13px;font-weight:900;margin-bottom:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;">Приглашённые игроки</div>
         <div id="ref-invitees-list"><div style="text-align:center;color:var(--text-muted);padding:12px;font-size:12px;">Загрузка...</div></div>
+    </div>
+    <div class="ref-card">
+        <div style="font-size:13px;font-weight:900;margin-bottom:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;">История начислений на реферальный счёт</div>
+        <div id="ref-events-list"><div style="font-size:11px;color:var(--text-muted);text-align:center;padding:10px;">Загрузка...</div></div>
     </div>
     <div class="ref-card">
         <div style="font-size:13px;font-weight:900;margin-bottom:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;">Уровни</div>
@@ -4172,7 +4210,8 @@
         <h2 class="section-title" style="margin:0;"><i class="fa-solid fa-sack-dollar"></i> Инвентарь</h2>
         <button class="btn red" style="width:auto; padding:8px 14px; font-size:12px;" onclick="window.sellAll()">Продать всё</button>
     </div>
-    <div class="inv-grid" id="inventory-list"><div style="grid-column:span 3;text-align:center;color:var(--text-muted);padding:20px;">Пусто</div></div>
+    <div class="inv-grid" id="inventory-list" style="max-height:520px;overflow-y:auto;"><div style="grid-column:span 3;text-align:center;color:var(--text-muted);padding:20px;">Пусто</div></div>
+    <div class="ref-card" style="margin-top:14px;"><div style="font-weight:900;margin-bottom:8px;">Мои последние действия</div><div id="my-activity-list">Загрузка...</div></div>
 </div>
 
 <!-- ========================================== -->
@@ -4185,6 +4224,19 @@
         <div>Здесь можно настроить звук, вибрацию и полноэкранный режим.</div>
     </div>
     <div class="settings-container">
+        <div class="settings-item" id="demo-mode-toggle-row" style="display:none;">
+            <div class="settings-item-info"><div class="settings-item-title"><i class="fa-solid fa-flask"></i> Демо-режим</div><div class="settings-item-desc">Отдельный тестовый баланс, инвентарь и статистика</div></div>
+            <div class="toggle" id="section-toggle-demo" onclick="window.toggleDemoMode()"></div>
+        </div>
+        <div class="ref-card" id="demo-tools-card" style="display:none;width:100%;">
+            <div style="font-weight:900;margin-bottom:8px;">Настройка демо-аккаунта</div>
+            <label>Выдать демо-монеты</label><input type="number" id="demo-grant-coins" min="0" max="100000000" value="1000">
+            <label>Брейнрот</label><select id="demo-grant-item"></select>
+            <label>Количество брейнротов</label><input type="number" id="demo-grant-quantity" min="0" max="100" value="1">
+            <button class="btn gold" onclick="window.grantDemoAssets()">ВЫДАТЬ В ДЕМО</button>
+            <button class="btn red" style="margin-top:8px;" onclick="window.resetDemoData()">ОЧИСТИТЬ ДЕМО-МОНЕТЫ, ИНВЕНТАРЬ И СТАТИСТИКУ</button>
+            <div style="font-size:10px;color:var(--text-muted);margin-top:8px;">В демо-режиме нельзя пополнять или выводить. Дропы видны только в демо-профиле и не попадают в общий Live Drops.</div>
+        </div>
         <div class="settings-item">
             <div class="settings-item-info">
                 <div class="settings-item-title"><i class="fa-solid fa-volume-high"></i> Звуки</div>
@@ -4237,6 +4289,8 @@
         <button class="admin-tab" data-tab="settings" onclick="window.adminTab('settings')"><i class="fa-solid fa-gear"></i> Настройки</button>
         <button class="admin-tab" data-tab="stats" onclick="window.adminTab('stats')"><i class="fa-solid fa-chart-line"></i> Статы</button>
         <button class="admin-tab" data-tab="players" onclick="window.adminTab('players')"><i class="fa-solid fa-users"></i> Все игроки</button>
+        <button class="admin-tab" data-tab="referrals" onclick="window.adminTab('referrals')"><i class="fa-solid fa-user-group"></i> Все рефералы</button>
+        <button class="admin-tab" data-tab="tiktokers" onclick="window.adminTab('tiktokers')"><i class="fa-brands fa-tiktok"></i> TikTokers</button>
     <button class="admin-tab" data-tab="bot" onclick="window.adminTab('bot')"><i class="fa-brands fa-telegram"></i> Telegram-бот</button>
     </div>
 
@@ -4335,6 +4389,12 @@
                 <textarea id="admin-case-coins" rows="2">[]</textarea>
                 <label>Предметы в дропе (JSON: [{"id":"trios","weight":100}])</label>
                 <textarea id="admin-case-items" rows="4">[]</textarea>
+                <div style="padding:12px;border:1px solid var(--accent-gold);border-radius:12px;margin:10px 0;background:rgba(245,190,70,.05);">
+                    <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="admin-case-tiktok-enabled" style="width:auto;"> Это реферальный кейс для TikToker</label>
+                    <label>Назначенный TikToker</label><select id="admin-case-tiktok-uid"><option value="">Загрузка TikTokers...</option></select>
+                    <label>Процент от каждого открытия (%)</label><input type="number" id="admin-case-tiktok-pct" min="0.1" max="100" step="0.1" value="10">
+                    <div style="font-size:10px;color:var(--text-muted);">Начисление идёт на реферальный счёт выбранного TikToker за каждое платное открытие кейса.</div>
+                </div>
                 <button class="btn gold" onclick="window.adminSaveCase()">СОХРАНИТЬ КЕЙС</button>
             </div>
         </div>
@@ -4541,6 +4601,24 @@
         </div>
     </div>
 
+    <div class="admin-panel" data-panel="referrals">
+        <div class="admin-card"><div class="admin-card-title">Все рефералы всех игроков</div><div id="admin-all-referrals-list">Загрузка...</div></div>
+    </div>
+    <div class="admin-panel" data-panel="tiktokers">
+        <div class="admin-card"><div class="admin-card-title">Назначить / снять статус TikToker</div>
+            <div class="admin-form"><label>ID пользователя Telegram</label><input id="admin-tiktoker-uid" placeholder="Telegram ID">
+                <label>Дополнительный одноразовый бонус за каждого нового реферала</label><input id="admin-tiktoker-ref-bonus" type="number" min="0" max="100000" value="10">
+                <button class="btn gold" onclick="window.adminSetTiktoker(true)">НАЗНАЧИТЬ TIKTOKER</button>
+                <button class="btn red" onclick="window.adminSetTiktoker(false)">СНЯТЬ СТАТУС</button>
+            </div><div id="admin-tiktokers-list" style="margin-top:12px;">Загрузка...</div>
+        </div>
+        <div class="admin-card"><div class="admin-card-title">Доля с пополнений рефералов</div>
+            <label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" id="admin-tiktok-deposit-enabled" style="width:auto;"> Включить начисление с пополнений</label>
+            <label>Процент от суммы пополнения (%)</label><input type="number" id="admin-tiktok-deposit-pct" min="0" max="100" step="0.1" value="0">
+            <button class="btn gold" onclick="window.adminSaveTiktokerConfig()">СОХРАНИТЬ НАСТРОЙКИ TIKTOKER</button>
+        </div>
+    </div>
+
     <!-- Вкладка: Настройки (НОВАЯ) -->
     <div class="admin-panel" data-panel="settings">
         <div class="admin-card">
@@ -4548,6 +4626,11 @@
             <div class="admin-form">
                 <label>Ссылка на логотип (ПК)</label>
                 <input type="text" id="admin-config-logo" placeholder="https://example.com/logo.png">
+                <label style="display:flex;gap:8px;align-items:center;margin-top:10px;"><input type="checkbox" id="admin-demo-mode-enabled" style="width:auto;"> Разрешить игрокам включать демо-режим</label>
+                <label>Баннеры для правой панели ПК (по одному URL на строку)</label><textarea id="admin-pc-banners" rows="4" placeholder="https://.../banner1.jpg&#10;https://.../banner2.jpg"></textarea>
+                <label>Или загрузить изображения с устройства (до 5 за раз)</label><input type="file" id="admin-pc-banner-files" accept="image/png,image/jpeg,image/webp" multiple onchange="window.handlePcBannerUpload(this.files)">
+                <div id="admin-pc-banner-upload-status" style="font-size:10px;color:var(--text-muted);margin:5px 0;">Загруженные изображения будут храниться в настройках сайта.</div>
+                <button type="button" class="btn small red" onclick="window.clearUploadedPcBanners()">УДАЛИТЬ ЗАГРУЖЕННЫЕ БАННЕРЫ</button>
                 <button class="btn gold" onclick="window.adminSaveConfig()">СОХРАНИТЬ НАСТРОЙКИ</button>
             </div>
         </div>
@@ -4615,6 +4698,16 @@
             <div id="admin-players-list"><div style="text-align:center;color:var(--text-muted);padding:16px;">Загрузка...</div></div>
             <div id="admin-players-pagination" style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px;"></div>
         </div>
+    </div>
+</div>
+
+<div class="modal" id="admin-player-modal" onclick="if(event.target===this) this.classList.remove('active')">
+    <div class="modal-content" style="max-width:760px;max-height:85vh;overflow:hidden;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><h3 id="admin-player-title" style="margin:0;">Игрок</h3><button class="btn small" onclick="document.getElementById('admin-player-modal').classList.remove('active')">ЗАКРЫТЬ</button></div>
+        <div id="admin-player-summary" style="font-size:11px;color:var(--text-muted);padding:8px 0;"></div>
+        <div style="font-weight:900;margin:8px 0;">Инвентарь</div><div id="admin-player-inventory" style="max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;"></div>
+        <div style="font-weight:900;margin:12px 0 6px;">Рефералы игрока</div><div id="admin-player-referrals" style="max-height:140px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;"></div>
+        <div style="font-weight:900;margin:12px 0 6px;">Последние действия</div><div id="admin-player-activity" style="flex:1;min-height:120px;max-height:280px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;"></div>
     </div>
 </div>
 
@@ -5028,6 +5121,7 @@
     // ==========================================
     window.apiCall = async function(endpoint, method = 'GET', body = null) {
         const headers = { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg ? tg.initData : '' };
+        if (localStorage.getItem('bf_demo_mode') === '1') headers['X-BF-Demo'] = '1';
         const opts = { method, headers };
         if (body) opts.body = JSON.stringify(body);
         const res = await fetch(API_BASE + endpoint, opts);
@@ -5106,14 +5200,16 @@
             window.loadAdminStats(); window.loadAdminPromos(); window.loadAdminItemsList();
             window.loadAdminCasesList(); window.loadAdminSectionsList(); window.loadAdminMedalsList();
             window.loadAdminWithdrawals(); window.loadAdminDeposits(); window.loadAdminLists();
-            window.loadAdminConfig();
+            window.loadAdminConfig(); window.loadAdminTiktokers();
         }
         if (tabId === 'settings') window.updateFullscreenToggles();
         if (tabId === 'referral') window.loadReferralInfo();
-        if (tabId === 'withdraw') window.loadWithdrawInfo();
-        if (tabId === 'deposit') window.loadDepositInfo();
+        if (tabId === 'withdraw' && localStorage.getItem('bf_demo_mode') === '1') { window.notify({type:'warning',message:'Вывод недоступен в демо-режиме'}); }
+        else if (tabId === 'withdraw') window.loadWithdrawInfo();
+        if (tabId === 'deposit' && localStorage.getItem('bf_demo_mode') === '1') { window.notify({type:'warning',message:'Пополнение недоступно в демо-режиме'}); }
+        else if (tabId === 'deposit') window.loadDepositInfo();
         if (tabId === 'upgrader') { window.renderUpgTabContent(); window.calcUpg(); }
-        if (tabId === 'profile') { window.renderProfileMedals(); window.refreshProfileTopDrop(); }
+        if (tabId === 'profile') { window.renderProfileMedals(); window.refreshProfileTopDrop(); window.loadMyActivity(); }
         if (tabId === 'rocket') { window.renderRocketItems(); window.updateRocketUI(); }
     };
 
@@ -6987,15 +7083,24 @@
     // Не очищаем уже показанную ленту, если Firebase временно недоступен.
     window.loadRecentDrops = async function(){
         try {
-            const result = await window.apiCall('/api/drops/recent');
-            if (result.firebase_ok === true && Array.isArray(result.drops)) {
-                window.updateDropFeed(result.drops);
-            } else {
-                console.warn('Live drops unavailable:', result.error || 'Firebase unavailable');
+            if (localStorage.getItem('bf_demo_mode') === '1') {
+                const history = await window.apiCall('/api/activity/my');
+                const demoDrops = [];
+                (history.activity || []).forEach(a => {
+                    const d = a.details || {};
+                    if (a.action === 'case_open') (d.results || []).forEach(r => {
+                        if (r.type !== 'item' || !r.item_id) return;
+                        demoDrops.push({nick:tgUser?.first_name || 'Вы',itemId:r.item_id,itemName:r.name,itemImg:r.img||'',price:Number(r.amount||0),method:'case',user_id:String(MY_ID||''),ts:Number(a.ts||0),case_name:d.case_name||d.case_id||'Кейс'});
+                    });
+                    if (a.action === 'upgrade' && d.success && d.target_id) demoDrops.push({nick:tgUser?.first_name || 'Вы',itemId:d.target_id,itemName:d.target,itemImg:d.target_img||'',price:Number(d.target_price||0),method:'upgrade',user_id:String(MY_ID||''),ts:Number(a.ts||0),upgrade_chance:Number(d.chance||0)});
+                });
+                window.updateDropFeed(demoDrops);
+                return;
             }
-        } catch (err) {
-            console.warn('Recent drops load failed:', err.message);
-        }
+            const result = await window.apiCall('/api/drops/recent');
+            if (result.firebase_ok === true && Array.isArray(result.drops)) window.updateDropFeed(result.drops);
+            else console.warn('Live drops unavailable:', result.error || 'Firebase unavailable');
+        } catch (err) { console.warn('Recent drops load failed:', err.message); }
     };
 
     window.buildTopDrop = function(best){
@@ -7171,6 +7276,7 @@
     window.loadData = async function(){
         try{
             const data = await window.apiCall('/api/me');
+            state.isDemo = localStorage.getItem('bf_demo_mode') === '1';
             state.balance = data.balance||0;
             state.inventory = data.inventory||{};
             state.lastFree = data.lastFree||0;
@@ -7178,7 +7284,9 @@
             state.hasUserCase = data.hasUserCase||false;
             state.referralCaseAvailable = data.referralCaseAvailable||false;
             state.stats = data.stats||{};
-            state.isAdmin = data.isAdmin||false;
+            state.isAdmin = !!data.isAdmin;
+            const demoToggle = document.getElementById('section-toggle-demo'); if(demoToggle)demoToggle.classList.toggle('on',!!state.isDemo);
+            const demoTools = document.getElementById('demo-tools-card'); if(demoTools)demoTools.style.display=state.isDemo?'block':'none';
             window.applyMaintenanceScreen(data.maintenance || {}, state.isAdmin);
             state.telegram_username = data.telegram_username||'';
             state.my_medals = data.my_medals||[];
@@ -7187,9 +7295,12 @@
             state.referral_level = data.referral_level||{level:1,invited:0,pct:10};
             state.ref_earnings = data.ref_earnings||0;
             state.top_drop_all_time = data.top_drop_all_time || null;
-            if(data.isAdmin){
+            if(data.isAdmin && !state.isDemo){
                 const n1 = document.getElementById('nav-admin'); if(n1) n1.style.display='flex';
                 const n2 = document.getElementById('pc-nav-admin'); if(n2) n2.style.display='flex';
+            } else {
+                const n1 = document.getElementById('nav-admin'); if(n1) n1.style.display='none';
+                const n2 = document.getElementById('pc-nav-admin'); if(n2) n2.style.display='none';
             }
             window.updateUI();
             window.renderUpgInputs();
@@ -7198,7 +7309,7 @@
             window.renderDonate();
             window.renderUpgTabContent();
             window.renderRocketItems();
-            window.loadWithdrawInfo();
+            if (!state.isDemo) window.loadWithdrawInfo();
         }catch(err){
             window.notify({type:'error',message:'Ошибка профиля'});
             window.renderDonate();
@@ -7207,12 +7318,15 @@
     };
 
     window.checkRef = async function(){
+        if (localStorage.getItem('bf_demo_mode') === '1') return;
         const startParam = String(tg?.initDataUnsafe?.start_param || '');
-        if (!startParam.startsWith('ref_')) return;
-        const refId = startParam.slice(4).trim();
-        if (!/^\d+$/.test(refId)) return;
+        const isCode = startParam.startsWith('refcode_');
+        if (!isCode && !startParam.startsWith('ref_')) return;
+        const refId = isCode ? '' : startParam.slice(4).trim();
+        const refCode = isCode ? startParam.slice(8).trim().toUpperCase() : '';
+        if (!isCode && !/^\d+$/.test(refId)) return;
         try {
-            const result = await window.apiCall('/api/claim_referral', 'POST', { ref_id: refId });
+            const result = await window.apiCall('/api/claim_referral', 'POST', isCode ? { ref_code: refCode } : { ref_id: refId });
             await window.loadData();
             if (result.ok && !result.already_claimed) {
                 window.notify({type:'success',title:'РЕФЕРАЛЬНЫЙ БОНУС',message:'Открыт одноразовый реферальный кейс и начислены 2 монеты.'});
@@ -7341,21 +7455,13 @@
             document.getElementById('ref-earnings').textContent = window.formatNum(info.ref_earnings);
             document.getElementById('ref-pending-earnings').textContent = window.formatNum(info.ref_pending_earnings||0);
             document.getElementById('ref-link').textContent = info.invite_link;
+            const codeInput = document.getElementById('ref-custom-code');
+            if (codeInput && document.activeElement !== codeInput) codeInput.value = info.referral_code || '';
             const withdrawBtn = document.getElementById('ref-withdraw-btn');
             const withdrawHint = document.getElementById('ref-withdraw-hint');
-            const depositGate = document.getElementById('ref-deposit-requirement');
-            if (depositGate) {
-                const have = Number(info.ref_deposit_value || 0);
-                const need = Number(info.ref_deposit_required || 0);
-                const left = Number(info.ref_deposit_remaining || 0);
-                depositGate.textContent = left > 0
-                    ? `Для вывода сначала пополните брейнротами минимум на ${window.formatNum(need)} монет (2 Garama). Подтверждено: ${window.formatNum(have)}. Осталось: ${window.formatNum(left)}.`
-                    : `Условие пополнения выполнено: ${window.formatNum(have)} / ${window.formatNum(need)} монет.`;
-            }
             if (withdrawBtn) withdrawBtn.disabled = !info.ref_can_withdraw;
             if (withdrawHint) {
-                if (Number(info.ref_deposit_remaining || 0) > 0) withdrawHint.textContent = 'Вывод станет доступен после подтверждения пополнений на сумму двух Garama.';
-                else if ((info.ref_pending_earnings||0) <= 0) withdrawHint.textContent = 'Когда рефералы принесут монеты, они появятся здесь.';
+                if ((info.ref_pending_earnings||0) <= 0) withdrawHint.textContent = 'Когда рефералы принесут монеты, они появятся здесь.';
                 else if (info.ref_can_withdraw) withdrawHint.textContent = 'Средства готовы к выводу. Нажми кнопку, чтобы перевести их на баланс.';
                 else withdrawHint.textContent = 'Следующий вывод: ' + new Date(info.ref_next_withdrawal_at).toLocaleString('ru-RU') + '. Вывод доступен раз в 3 дня.';
             }
@@ -7363,10 +7469,13 @@
             const invitees = Array.isArray(info.invitees) ? info.invitees : [];
             if (inviteesBox) inviteesBox.innerHTML = invitees.length ? invitees.map(player => `
                 <div class="admin-drop-row" onclick="window.openOtherProfile('${window.escapeHtml(player.uid)}','',0)" style="align-items:center;cursor:pointer;">
-                    <div class="meta"><div class="nick">${window.escapeHtml(player.name||'Игрок')} ${player.username?`<span style="font-size:10px;color:var(--text-muted);font-weight:500;">@${window.escapeHtml(player.username)}</span>`:''}</div>
+                    <div class="meta"><div class="nick">${window.escapeHtml(player.name||'Игрок')} ${player.is_tiktoker?'<span style="font-size:9px;color:var(--accent-gold);font-weight:900;">TIKTOKER</span>':''} ${player.username?`<span style="font-size:10px;color:var(--text-muted);font-weight:500;">@${window.escapeHtml(player.username)}</span>`:''}</div>
                     <div class="item">ID: ${window.escapeHtml(player.uid)}</div></div>
                     <div style="font-size:12px;font-weight:900;color:var(--accent-gold);white-space:nowrap;">+${window.formatNum(player.earned||0)} <i class="fa-solid fa-coins"></i></div>
                 </div>`).join('') : '<div style="text-align:center;color:var(--text-muted);padding:12px;font-size:12px;">Пока никто не перешёл по вашей ссылке</div>';
+            const eventsBox = document.getElementById('ref-events-list');
+            const refEvents = Array.isArray(info.referral_events) ? info.referral_events : [];
+            if (eventsBox) eventsBox.innerHTML = refEvents.length ? refEvents.map(ev => `<div style="padding:9px 0;border-bottom:1px solid var(--border);"><div style="font-size:11px;font-weight:900;">${window.escapeHtml(ev.title||'Начисление')}</div><div style="font-size:10px;color:var(--text-muted);line-height:1.4;">${window.escapeHtml(ev.description||'')}<br>${new Date(Number(ev.ts||0)).toLocaleString('ru-RU')}</div><div style="color:var(--accent-green);font-size:12px;font-weight:900;margin-top:3px;">+${window.formatNum(ev.amount||0)} монет</div></div>`).join('') : '<div style="font-size:11px;color:var(--text-muted);text-align:center;padding:10px;">Пока начислений нет</div>';
             const nextLvl = info.next_level;
             if(nextLvl){
                 const levelStart = Number(info.level?.invited || 0);
@@ -7388,6 +7497,12 @@
                 <div class="item">${p.type==='case'?'Кейс: '+window.escapeHtml(p.case_id):'Монеты: '+p.reward} • ${p.used}/${p.max_uses}</div></div>
             </div>`).join('');
         }catch(err){console.error(err);}
+    };
+
+    window.saveReferralCode = async function(){
+        const code = String(document.getElementById('ref-custom-code')?.value || '').trim().toUpperCase();
+        try { const r = await window.apiCall('/api/referral/code','POST',{code}); window.notify({type:'success',message:'Реферальный код сохранён'}); await window.loadReferralInfo(); }
+        catch(e){ window.notify({type:'error',message:e.message}); }
     };
 
     window.withdrawReferralEarnings = async function(){
@@ -7549,9 +7664,11 @@
         window.haptic('light');
         if (name === 'stats') window.loadAdminStats();
         if (name === 'players') window.loadAdminPlayers();
+        if (name === 'referrals') window.loadAdminAllReferrals();
+        if (name === 'tiktokers') window.loadAdminTiktokers();
         if (name === 'promo') window.loadAdminPromos();
         if (name === 'items') window.loadAdminItemsList();
-        if (name === 'cases') window.loadAdminCasesList();
+        if (name === 'cases') { window.loadAdminCasesList(); window.loadAdminTiktokers(); }
         if (name === 'sections') window.loadAdminSectionsList();
         if (name === 'lists') window.loadAdminLists();
         if (name === 'medals') window.loadAdminMedalsList();
@@ -7603,7 +7720,7 @@
         const start = window.adminPlayersPage * pageSize;
         const rows = filtered.slice(start, start + pageSize);
         list.innerHTML = rows.length ? rows.map(player => `
-            <div class="admin-drop-row" onclick="window.openOtherProfile('${window.escapeHtml(player.uid)}','',0)" style="cursor:pointer;align-items:center;">
+            <div class="admin-drop-row" onclick="window.openAdminPlayer('${window.escapeHtml(player.uid)}')" style="cursor:pointer;align-items:center;">
                 <div class="meta" style="min-width:0;"><div class="nick">${player.is_online?'<span style="color:var(--accent-green);">● </span>':''}${window.escapeHtml(player.name||'Игрок')} ${player.username?`<span style="font-size:10px;color:var(--text-muted);font-weight:500;">@${window.escapeHtml(player.username)}</span>`:''}</div>
                 <div class="item">ID: ${window.escapeHtml(player.uid)} • ${window.formatNum(player.inventory_count||0)} предметов • ${window.formatNum(player.cases_opened||0)} кейсов • ${window.formatNum(player.referrals||0)} реф.</div></div>
                 <div style="font-size:12px;font-weight:900;color:var(--accent-gold);white-space:nowrap;">${window.formatNum(player.balance||0)} <i class="fa-solid fa-coins"></i></div>
@@ -7770,6 +7887,9 @@
         document.getElementById('admin-case-coinchance').value = c.coinChance || 0;
         document.getElementById('admin-case-coins').value = JSON.stringify(c.coins || []);
         document.getElementById('admin-case-items').value = JSON.stringify(c.items || []);
+        document.getElementById('admin-case-tiktok-enabled').checked = !!c.tiktoker_share_enabled;
+        document.getElementById('admin-case-tiktok-uid').value = c.tiktoker_uid || '';
+        document.getElementById('admin-case-tiktok-pct').value = c.tiktoker_share_pct || 10;
         document.getElementById('admin-case-id').scrollIntoView({ behavior: 'smooth' });
     };
 
@@ -7789,7 +7909,10 @@
             img: document.getElementById('admin-case-img').value.trim(),
             emoji: document.getElementById('admin-case-emoji').value.trim() || '📦',
             coinChance: parseFloat(document.getElementById('admin-case-coinchance').value) || 0,
-            coins, items
+            coins, items,
+            tiktoker_share_enabled: document.getElementById('admin-case-tiktok-enabled').checked,
+            tiktoker_uid: document.getElementById('admin-case-tiktok-uid').value,
+            tiktoker_share_pct: parseFloat(document.getElementById('admin-case-tiktok-pct').value) || 0
         };
         try {
             await window.apiCall('/api/admin/case/save', 'POST', body);
@@ -8349,10 +8472,126 @@
         try{const r=await window.apiCall('/api/admin/bot/broadcast','POST',{text,photo,buttons:window.parseBotButtons(document.getElementById('admin-bot-broadcast-buttons').value)});window.notify({type:'success',message:`Рассылка завершена: отправлено ${r.sent}, ошибок ${r.failed}`});}catch(e){window.notify({type:'error',message:e.message});}
     };
 
+    window.loadAdminTiktokers = async function(){
+        try{
+            const r=await window.apiCall('/api/admin/tiktokers'); const sel=document.getElementById('admin-case-tiktok-uid');
+            if(sel){const keep=sel.value;sel.innerHTML='<option value="">Выберите TikToker</option>'+(r.tiktokers||[]).map(x=>`<option value="${window.escapeHtml(x.uid)}">${window.escapeHtml(x.name)} (@${window.escapeHtml(x.username||'')}) — ${window.escapeHtml(x.uid)}</option>`).join('');if(keep)sel.value=keep;}
+            const box=document.getElementById('admin-tiktokers-list'); if(box)box.innerHTML=(r.tiktokers||[]).length?(r.tiktokers||[]).map(x=>`<div class="admin-drop-row"><div class="meta"><div class="nick">${window.escapeHtml(x.name)} ${x.username?'@'+window.escapeHtml(x.username):''}</div><div class="item">ID: ${window.escapeHtml(x.uid)}</div></div><span style="color:var(--accent-green);font-weight:900;">TikToker</span></div>`).join(''):'<div style="font-size:11px;color:var(--text-muted);">Пока нет назначенных TikToker.</div>';
+            document.getElementById('admin-tiktok-deposit-enabled').checked=!!r.config?.deposit_share_enabled;
+            document.getElementById('admin-tiktok-deposit-pct').value=r.config?.deposit_share_pct||0;
+            document.getElementById('admin-tiktoker-ref-bonus').value=r.config?.referral_bonus??10;
+        }catch(e){window.notify({type:'error',message:e.message});}
+    };
+    window.adminSetTiktoker = async function(enabled){
+        const uid=String(document.getElementById('admin-tiktoker-uid').value||'').trim();
+        try{await window.apiCall('/api/admin/tiktoker/set','POST',{uid,enabled,referral_bonus:parseInt(document.getElementById('admin-tiktoker-ref-bonus').value)||0});window.notify({type:'success',message:enabled?'TikToker назначен':'Статус TikToker снят'});await window.loadAdminTiktokers();}
+        catch(e){window.notify({type:'error',message:e.message});}
+    };
+    window.adminSaveTiktokerConfig = async function(){
+        try{await window.apiCall('/api/admin/tiktoker/config','POST',{referral_bonus:parseInt(document.getElementById('admin-tiktoker-ref-bonus').value)||0,deposit_share_enabled:document.getElementById('admin-tiktok-deposit-enabled').checked,deposit_share_pct:parseFloat(document.getElementById('admin-tiktok-deposit-pct').value)||0});window.notify({type:'success',message:'Настройки TikToker сохранены'});}
+        catch(e){window.notify({type:'error',message:e.message});}
+    };
+    window.loadAdminAllReferrals = async function(){
+        const box=document.getElementById('admin-all-referrals-list'); if(!box)return;box.innerHTML='Загрузка...';
+        try{const r=await window.apiCall('/api/admin/referrals');box.innerHTML=(r.referrers||[]).length?(r.referrers||[]).map(x=>`<div style="padding:12px 0;border-bottom:1px solid var(--border);"><div style="font-weight:900;">${window.escapeHtml(x.name)} ${x.username?'@'+window.escapeHtml(x.username):''} ${x.is_tiktoker?' · TikToker':''}</div><div style="font-size:10px;color:var(--text-muted);">ID ${window.escapeHtml(x.uid)} · Код ${window.escapeHtml(x.referral_code)} · рефералов ${x.invitees.length} · всего +${window.formatNum(x.ref_earnings)} · доступно ${window.formatNum(x.ref_pending_earnings)}</div>${x.invitees.map(y=>`<div class="admin-drop-row" onclick="window.openAdminPlayer('${window.escapeHtml(y.uid)}')" style="cursor:pointer;margin-top:5px;"><div class="meta"><div class="nick">↳ ${window.escapeHtml(y.name)} ${y.username?'@'+window.escapeHtml(y.username):''}</div><div class="item">ID ${window.escapeHtml(y.uid)}</div></div></div>`).join('')}</div>`).join(''):'Рефералов пока нет.';}
+        catch(e){box.textContent=e.message;}
+    };
+    window.activityDetailsHtml = function(a){
+        const d=a.details||{}; const esc=window.escapeHtml;
+        if(a.action==='case_open'){
+            const drops=(d.results||[]).map(x=>`${esc(x.name||'Награда')}${x.type==='coin'?' — +'+window.formatNum(x.amount||0)+' монет':' — '+window.formatNum(x.amount||0)+' монет стоимости'}`).join('<br>');
+            return `Кейс: <b>${esc(d.case_name||d.case_id||'—')}</b><br>Цена: ${window.formatNum(d.price||0)} монет · Открытий: ${window.formatNum(d.multiplier||1)}<br>Выпало:<br>${drops||'—'}`;
+        }
+        if(a.action==='upgrade'){
+            const inputs=(d.input_items||[]).map(x=>`${esc(x.name||'Предмет')} (${window.formatNum(x.price||0)})`).join(', ');
+            return `Поставил: ${inputs||'—'}<br>Цель: <b>${esc(d.target||'—')}</b> (${window.formatNum(d.target_price||0)} монет)<br>Шанс: ${Number(d.chance||0).toLocaleString('ru-RU',{maximumFractionDigits:2})}% · ${d.success?'УСПЕХ':'НЕУДАЧА'}`;
+        }
+        if(a.action==='sell_item') return `Продал: ${esc(d.name||'Предмет')} · ${window.formatNum(d.price||0)} монет`;
+        if(a.action==='sell_all') return `Продал предметов: ${window.formatNum(d.count||0)} · получено ${window.formatNum(d.total||0)} монет`;
+        if(a.action==='stars_topup') return `Пополнение звёздами: ${window.formatNum(d.stars||0)} ⭐ · начислено ${window.formatNum(d.coins||0)} монет`;
+        if(a.action==='deposit_approved') return `Подтверждено пополнение: ${window.formatNum(d.base_value||0)} · начислено ${window.formatNum(d.coins||0)} монет`;
+        if(a.action==='referral_joined') return 'Игрок зарегистрировался по вашей ссылке';
+        return esc(JSON.stringify(d));
+    };
+
+    window.loadMyActivity = async function(){
+        const box=document.getElementById('my-activity-list');if(!box)return;
+        try{const r=await window.apiCall('/api/activity/my');const labels={case_open:'Открыл кейс',upgrade:'Апгрейд',sell_item:'Продал предмет',sell_all:'Продал весь инвентарь',deposit_approved:'Пополнение подтверждено',stars_topup:'Пополнение звёздами',referral_joined:'Пришёл реферал'};box.innerHTML=(r.activity||[]).length?(r.activity||[]).map(a=>`<div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:11px;"><b>${window.escapeHtml(labels[a.action]||a.action||'Действие')}</b><div style="font-size:10px;color:var(--text-muted);">${window.activityDetailsHtml(a)}</div><div style="font-size:9px;color:var(--text-muted);">${new Date(Number(a.ts||0)).toLocaleString('ru-RU')}</div></div>`).join(''):'История пока пуста.';}catch(e){box.textContent='Не удалось загрузить историю';}
+    };
+    window.openAdminPlayer = async function(uid){
+        try{const d=await window.apiCall('/api/admin/player/'+encodeURIComponent(uid));
+            document.getElementById('admin-player-title').textContent=(d.name||'Игрок')+' · '+uid;
+            document.getElementById('admin-player-summary').textContent=`@${d.username||'—'} · Баланс ${window.formatNum(d.balance)} · Рефералов ${d.referrals} · ${d.is_tiktoker?'TikToker':'обычный игрок'}`;
+            const inv=document.getElementById('admin-player-inventory');inv.innerHTML=(d.inventory||[]).length?(d.inventory||[]).map(it=>`<div style="display:flex;align-items:center;gap:8px;padding:6px;border-bottom:1px solid var(--border);"><img src="${window.escapeHtml(it.img||'')}" style="width:36px;height:36px;object-fit:contain" onerror="this.style.display='none'"><div style="font-size:11px;font-weight:800;">${window.escapeHtml(it.name||it.id||'Предмет')}<div style="color:var(--accent-gold);">${window.formatNum(it.price||0)} монет</div></div></div>`).join(''):'Инвентарь пуст.';
+            const refBox=document.getElementById('admin-player-referrals');refBox.innerHTML=(d.invitees||[]).length?(d.invitees||[]).map(x=>`<div class="admin-drop-row" onclick="window.openAdminPlayer('${window.escapeHtml(x.uid)}')" style="cursor:pointer;"><div class="meta"><div class="nick">${window.escapeHtml(x.name||'Игрок')} ${x.username?'@'+window.escapeHtml(x.username):''}</div><div class="item">ID ${window.escapeHtml(x.uid)}</div></div></div>`).join(''):'У этого игрока пока нет рефералов.';
+            const act=document.getElementById('admin-player-activity');const labels={case_open:'Открытие кейса',upgrade:'Апгрейд',sell_item:'Продажа предмета',sell_all:'Продажа всего инвентаря',deposit_approved:'Пополнение подтверждено',stars_topup:'Пополнение звёздами',referral_joined:'Новый реферал'};
+            act.innerHTML=(d.activity||[]).length?(d.activity||[]).map(a=>`<div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:11px;"><b>${window.escapeHtml(labels[a.action]||a.action||'Действие')}</b><div style="color:var(--text-muted);">${window.activityDetailsHtml(a)}</div><div style="font-size:9px;color:var(--text-muted);">${new Date(Number(a.ts||0)).toLocaleString('ru-RU')}</div></div>`).join(''):'История пока пуста.';
+            document.getElementById('admin-player-modal').classList.add('active');
+        }catch(e){window.notify({type:'error',message:e.message});}
+    };
+    window.toggleDemoMode = function(){
+        const next=localStorage.getItem('bf_demo_mode')==='1'?'0':'1';localStorage.setItem('bf_demo_mode',next);location.reload();
+    };
+    window.grantDemoAssets = async function(){
+        try{const r=await window.apiCall('/api/demo/grant','POST',{coins:parseInt(document.getElementById('demo-grant-coins').value)||0,item_id:document.getElementById('demo-grant-item').value,quantity:parseInt(document.getElementById('demo-grant-quantity').value)||0});await window.loadData();window.notify({type:'success',message:'Демо-ресурсы выданы'});}
+        catch(e){window.notify({type:'error',message:e.message});}
+    };
+    window.resetDemoData = async function(){
+        if(!confirm('Очистить весь демо-баланс, инвентарь и статистику?'))return;
+        try{await window.apiCall('/api/demo/reset','POST',{});await window.loadData();window.notify({type:'success',message:'Демо-данные очищены'});}
+        catch(e){window.notify({type:'error',message:e.message});}
+    };
+    window.initDemoControls = async function(){
+        try{const cfg=await window.apiCall('/api/config');window.pcBanners=Array.isArray(cfg.pc_banners)?cfg.pc_banners:[];window.pcBannerIndex=0;window.renderPcBanner();let active=localStorage.getItem('bf_demo_mode')==='1';
+            if(active&&!cfg.demo_mode_enabled){localStorage.removeItem('bf_demo_mode');active=false;location.reload();return;}
+            const row=document.getElementById('demo-mode-toggle-row');if(row)row.style.display=(cfg.demo_mode_enabled||active)?'flex':'none';
+            document.getElementById('section-toggle-demo')?.classList.toggle('on',active);document.getElementById('demo-tools-card').style.display=active?'block':'none';
+            if(active){const r=await window.apiCall('/api/items');const sel=document.getElementById('demo-grant-item');sel.innerHTML=(r.items||[]).map(i=>`<option value="${window.escapeHtml(i.id)}">${window.escapeHtml(i.name)} — ${window.formatNum(i.price)}</option>`).join('');}
+            document.body.classList.toggle('bf-demo-active',active);
+            if(active){document.querySelectorAll('.balance-plus').forEach(b=>b.disabled=true);}
+        }catch(e){console.warn('demo init',e.message);}
+    };
+
+    window.handlePcBannerUpload = async function(files){
+        const picked=Array.from(files||[]).slice(0,5);if(!picked.length)return;
+        const status=document.getElementById('admin-pc-banner-upload-status');if(status)status.textContent='Подготовка изображений...';
+        const compress=(file)=>new Promise((resolve,reject)=>{
+            if(!/^image\/(png|jpeg|webp)$/.test(file.type)){reject(new Error('Поддерживаются PNG, JPG и WEBP'));return;}
+            if(file.size>8*1024*1024){reject(new Error(file.name+': файл больше 8 МБ'));return;}
+            const reader=new FileReader();reader.onerror=()=>reject(new Error('Не удалось прочитать '+file.name));
+            reader.onload=()=>{const img=new Image();img.onerror=()=>reject(new Error('Не удалось открыть '+file.name));img.onload=()=>{
+                const scale=Math.min(1,1400/img.width,900/img.height);const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+                const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);const data=canvas.toDataURL('image/jpeg',0.78);
+                if(data.length>1100000){reject(new Error(file.name+': изображение слишком большое после сжатия'));return;}resolve(data);
+            };img.src=reader.result;};reader.readAsDataURL(file);
+        });
+        try{const converted=[];for(const file of picked)converted.push(await compress(file));window.pcUploadedBanners=(window.pcUploadedBanners||[]).concat(converted).slice(0,5);
+            if(status)status.textContent=`Подготовлено новых изображений: ${window.pcUploadedBanners.length}. Они сохранятся после нажатия «Сохранить настройки».`;
+        }catch(e){if(status)status.textContent=e.message;window.notify({type:'error',message:e.message});}
+    };
+
+    window.clearUploadedPcBanners = function(){
+        window.pcBanners=(window.pcBanners||[]).filter(x=>!String(x).startsWith('data:image/'));window.pcUploadedBanners=[];
+        const status=document.getElementById('admin-pc-banner-upload-status');if(status)status.textContent='Загруженные изображения удалены из будущего сохранения. Нажмите «Сохранить настройки».';
+        window.pcBannerIndex=0;window.renderPcBanner();
+    };
+    window.rotatePcBanner = function(delta){
+        const arr=window.pcBanners||[];if(!arr.length)return;window.pcBannerIndex=(window.pcBannerIndex+delta+arr.length)%arr.length;window.renderPcBanner();
+    };
+    window.renderPcBanner = function(){
+        const rail=document.getElementById('pc-banner-rail'),img=document.getElementById('pc-banner-frame');const arr=window.pcBanners||[];if(!rail||!img)return;
+        rail.style.display=window.innerWidth>=1300&&arr.length?'block':'none';if(!arr.length)return;img.src=arr[window.pcBannerIndex%arr.length];document.getElementById('pc-banner-counter').textContent=`${window.pcBannerIndex+1} / ${arr.length}`;
+    };
+    window.startPcBannerRotation = function(){setInterval(()=>{if((window.pcBanners||[]).length>1)window.rotatePcBanner(1);},15000);window.addEventListener('resize',window.renderPcBanner);};
+
     window.loadAdminConfig = async function() {
         try {
             const r = await window.apiCall('/api/config');
             document.getElementById('admin-config-logo').value = r.logo_url || '';
+            const demoToggle = document.getElementById('admin-demo-mode-enabled'); if (demoToggle) demoToggle.checked = !!r.demo_mode_enabled;
+            const banners = Array.isArray(r.pc_banners) ? r.pc_banners : []; document.getElementById('admin-pc-banners').value = banners.filter(x=>/^https?:\/\//i.test(x)).join('\n');
+            window.pcBanners = banners; window.pcUploadedBanners = []; window.pcBannerIndex = 0; window.renderPcBanner();
+            const upStatus=document.getElementById('admin-pc-banner-upload-status');if(upStatus)upStatus.textContent=`Сохранено баннеров: ${banners.length}. Можно добавить новые изображения.`;
             document.getElementById('admin-config-rocket-min').value = r.rocket_min_crash || 1.2;
             document.getElementById('admin-config-rocket-max').value = r.rocket_max_crash || 5.0;
             const m = r.maintenance || {};
@@ -8368,6 +8607,8 @@
     window.adminSaveConfig = async function() {
         const body = {
             logo_url: document.getElementById('admin-config-logo').value.trim(),
+            demo_mode_enabled: !!document.getElementById('admin-demo-mode-enabled')?.checked,
+            pc_banners: [...String(document.getElementById('admin-pc-banners')?.value || '').split(/\r?\n/).map(x=>x.trim()).filter(x=>/^https?:\/\//i.test(x)), ...(window.pcBanners||[]).filter(x=>String(x).startsWith('data:image/')), ...(window.pcUploadedBanners||[])].slice(0,20),
             rocket_min_crash: parseFloat(document.getElementById('admin-config-rocket-min').value) || 1.2,
             rocket_max_crash: parseFloat(document.getElementById('admin-config-rocket-max').value) || 5.0,
             maintenance: {
@@ -8381,6 +8622,8 @@
         };
         try {
             await window.apiCall('/api/admin/config', 'POST', body);
+            window.pcBanners = body.pc_banners; window.pcUploadedBanners = []; window.pcBannerIndex = 0; window.renderPcBanner();
+            const upStatus=document.getElementById('admin-pc-banner-upload-status');if(upStatus)upStatus.textContent=`Сохранено баннеров: ${window.pcBanners.length}.`;
             window.applyMaintenanceScreen(body.maintenance, !!state.isAdmin);
             window.notify({ type: 'success', message: 'Настройки сохранены' });
             if (body.logo_url) {
@@ -8588,6 +8831,9 @@
         });
     });
 })();
+</script>
+<script>
+try { if (window.initDemoControls) window.initDemoControls(); if (window.startPcBannerRotation) window.startPcBannerRotation(); } catch(e) {}
 </script>
 </body>
 </html>
